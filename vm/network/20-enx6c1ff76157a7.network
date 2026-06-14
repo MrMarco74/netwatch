@@ -1,0 +1,10 @@
+[Match]
+Name=enx6c1ff76157a7
+
+[Link]
+RequiredForOnline=no
+
+[Network]
+DHCP=no
+LinkLocalAddressing=no
+ConfigureWithoutCarrier=yes

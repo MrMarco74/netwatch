@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Passive DNS Sniffer.
+
+Listens on the mirror interface for DNS responses (UDP port 53) and extracts
+A/AAAA records, caching the mapping in the ip_metadata table. This allows us
+to resolve cloud IPs back to the actual domains requested by devices.
+"""
+import os
+import sqlite3
+import time
+import math
+from pathlib import Path
+from scapy.all import sniff, DNS, DNSRR, IP, IPv6
+
+DB_PATH = Path(os.environ.get("NETWATCH_DB", "/var/lib/netwatch/flows.db"))
+INTERFACE = os.environ.get("NETWATCH_INTERFACE", "enx6c1ff76157a7")
+
+# Batch updates to reduce SQLite lock contention
+UPDATE_BATCH_SIZE = 50
+UPDATE_INTERVAL = 10  # seconds
+
+
+def calculate_entropy(data):
+    if not data: return 0
+    entropy = 0
+    for x in set(data):
+        p_x = float(data.count(x))/len(data)
+        entropy += - p_x*math.log(p_x, 2)
+    return entropy
+
+dga_alerts = []
+
+cache = {}
+last_flush = time.time()
+tranco_cache = set()
+last_tranco_load = 0
+
+def load_tranco(conn):
+    global tranco_cache, last_tranco_load
+    try:
+        rows = conn.execute("SELECT domain FROM tranco_domains").fetchall()
+        tranco_cache = {r[0] for r in rows}
+    except sqlite3.OperationalError:
+        tranco_cache = set()
+    last_tranco_load = time.time()
+
+def is_known_good(domain):
+    if not tranco_cache:
+        return 0
+    parts = domain.split('.')
+    for i in range(len(parts) - 1):
+        if ".".join(parts[i:]) in tranco_cache:
+            return 1
+    return 0
+
+def get_db_connection():
+    # Retry on locked database
+    conn = sqlite3.connect(DB_PATH, timeout=10)
+    conn.execute("PRAGMA journal_mode=WAL")
+    return conn
+
+def flush_cache():
+    global cache, last_flush
+    if not cache:
+        return
+        
+    now = int(time.time())
+    rows = [(ip, domain, now) for ip, domain in cache.items()]
+    
+    try:
+        conn = get_db_connection()
+        if time.time() - last_tranco_load > 3600:
+            load_tranco(conn)
+            
+        # We only update the domain field, keeping country/threat intact.
+        # If the IP doesn't exist, we insert it.
+        # We also set is_known_good if the domain is in the Tranco top list.
+        rows_with_good = [(ip, domain, 0, is_known_good(domain), now) for ip, domain in cache.items()]
+        
+        conn.executemany(
+            """INSERT INTO ip_metadata (ip, domain, threat_level, is_known_good, updated_at) 
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(ip) DO UPDATE SET 
+               domain=excluded.domain, is_known_good=MAX(ip_metadata.is_known_good, excluded.is_known_good), updated_at=excluded.updated_at""",
+            rows_with_good
+        )
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        print(f"Failed to flush DNS cache to DB: {e}")
+        
+    
+    if dga_alerts:
+        alert_rows = []
+        for domain, entropy, client_ip in dga_alerts:
+            desc = "Possible DGA or DNS Tunneling"
+            detail = f"Domain: {domain} | Entropy: {entropy:.2f} | Length: {len(domain)}"
+            alert_rows.append((now, "high", client_ip, domain, desc, detail))
+        
+        try:
+            conn.executemany(
+                "INSERT INTO security_alerts (timestamp, severity, source, target, description, detail) VALUES (?, ?, ?, ?, ?, ?)",
+                alert_rows
+            )
+            conn.commit()
+        except Exception as e:
+            print(f"Failed to insert DGA alerts: {e}")
+        dga_alerts.clear()
+
+    cache.clear()
+    last_flush = time.time()
+
+def dns_callback(packet):
+    global cache, last_flush
+    
+    # We only care about DNS responses (qr == 1)
+    if not packet.haslayer(DNS) or packet[DNS].qr == 0:
+        return
+        
+    dns = packet[DNS]
+    
+    # Iterate over all answer records
+    for i in range(dns.ancount):
+        rr = dns.an[i]
+        if isinstance(rr, DNSRR):
+            # Type 1 = A (IPv4), Type 28 = AAAA (IPv6)
+            if rr.type in (1, 28):
+                try:
+                    domain = rr.rrname.decode('utf-8').rstrip('.')
+                    ip = rr.rdata
+                    
+                    # Ignore internal PTRs and useless domains
+                    if domain.endswith(".arpa") or domain == "localhost":
+                        continue
+                        
+                    
+                    # DGA / Tunneling Check
+                    if not is_known_good(domain):
+                        # Extract the subdomain/base part (remove TLD)
+                        parts = domain.split('.')
+                        check_str = "".join(parts[:-1]) if len(parts) > 1 else domain
+                        ent = calculate_entropy(check_str)
+                        # Typical DGA threshold > 4.5, or very long subdomains (>50 chars)
+                        if ent > 4.5 or len(check_str) > 50:
+                            # We don't have the exact client IP easily from the response packet, 
+                            # but we can log the DNS server as source, or "DNS Sniffer"
+                            client_ip = packet[IP].dst if IP in packet else "Unknown"
+                            dga_alerts.append((domain, ent, client_ip))
+                            
+
+                    cache[ip] = domain
+                except Exception:
+                    pass
+
+    # Flush if we have enough records or enough time passed
+    if len(cache) >= UPDATE_BATCH_SIZE or (time.time() - last_flush) > UPDATE_INTERVAL:
+        flush_cache()
+
+def main():
+    print(f"Starting DNS Sniffer on interface {INTERFACE}...")
+    if not DB_PATH.exists():
+        print(f"Warning: Database {DB_PATH} not found. Waiting for importer...")
+        
+    # BPF filter for DNS traffic (only responses from server port 53)
+    # Using 'src port 53' captures traffic coming from a DNS server
+    sniff(iface=INTERFACE, filter="udp src port 53", prn=dns_callback, store=0)
+
+if __name__ == "__main__":
+    main()

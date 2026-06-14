@@ -1,0 +1,15 @@
+[Unit]
+Description=netwatch FritzBox WAN traffic poller (TR-064)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=netwatch
+Group=netwatch
+ExecStart=/opt/netwatch/venv/bin/python /opt/netwatch/importer/fritz_poller.py
+StandardOutput=journal
+StandardError=journal
+Environment=NETWATCH_DB=/var/lib/netwatch/flows.db
+Environment=NETWATCH_FRITZ_HOST=192.168.10.1
+Environment=NETWATCH_FRITZ_USER=admin
+EnvironmentFile=-/etc/netwatch/fritz.env

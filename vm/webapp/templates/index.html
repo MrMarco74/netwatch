@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Watcher</title>
+<link rel="stylesheet" href="/static/vendor/tippy-scale.css" />
+<link rel="stylesheet" href="/static/vendor/tippy-translucent.css" />
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/vendor/cytoscape.min.js"></script>
+<script src="/static/vendor/chart.js"></script>
+<script src="/static/vendor/popper.min.js"></script>
+<script src="/static/vendor/tippy.min.js"></script>
+<script src="/static/common.js"></script>
+<style>
+  #cy { width: 100%; height: 100%; background: transparent; }
+  .tippy-box[data-theme~='translucent'] {
+    background-color: rgba(15, 23, 42, 0.85);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+    color: #e2e8f0;
+  }
+
+  /* Scrollbar Styling for Glassmorphism */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+</style>
+</head>
+<body class="bg-slate-950 bg-gradient-to-br from-slate-950 via-[#0f172a] to-cyan-950/30 text-slate-200 h-screen flex flex-col font-sans">
+
+    <header class="flex flex-wrap items-center gap-4 px-4 py-3 border-b border-white/10 bg-slate-900/60 backdrop-blur-md shadow-lg z-10 sticky top-0">
+    <div class="flex items-center gap-3">
+      <h1 class="text-lg font-semibold text-white tracking-wide">Network Watcher</h1>
+      <span class="text-[10px] text-cyan-400 font-mono bg-cyan-950/50 px-1.5 py-0.5 rounded border border-cyan-800/50">v2.0</span>
+    </div>
+    
+    <nav class="flex items-center gap-1.5 flex-wrap">
+      <a href="/" class="bg-cyan-700/80 border-cyan-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
+      <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
+      <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
+      <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
+      <a href="/map" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
+      <a href="/targets" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
+      <a href="/captures" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💾 Captures</a>
+            <a href="/alerts" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🚨 Alerts</a>
+      <a href="/services" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Services</a>
+      <a href="/clients" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">👥 Clients</a>
+      <a href="/docs" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📖 Doku</a>
+    </nav>
+
+    <div class="ml-auto flex items-center gap-3 flex-wrap">
+      <select id="range" class="bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600">
+      <option value="5m">Letzte 5 Minuten</option>
+      <option value="1h" selected>Letzte Stunde</option>
+      <option value="24h">Letzte 24 Stunden</option>
+      <option value="7d">Letzte 7 Tage</option>
+      <option value="30d">Letzte 30 Tage</option>
+      <option value="custom">Benutzerdefiniert</option>
+    </select>
+    <input type="datetime-local" id="custom-start" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Start">
+    <span id="custom-separator" class="hidden text-slate-400 text-sm">bis</span>
+    <input type="datetime-local" id="custom-end" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Ende">
+    
+    <label class="flex items-center gap-2 text-sm cursor-pointer text-slate-300 bg-slate-800/50 px-2 py-1 rounded border border-slate-700">
+      <input type="checkbox" id="hide-known" checked class="rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
+      "Known Good" ausblenden
+    </label>
+    
+    <button id="refresh" class="bg-cyan-700/80 hover:bg-cyan-600 border border-cyan-600/50 text-white text-sm px-3 py-1 rounded backdrop-blur-sm transition-colors">Aktualisieren
+    </button>
+    <button id="reset-filter" class="hidden bg-slate-700 hover:bg-slate-600 text-white text-sm px-3 py-1 rounded">
+      Filter zurücksetzen
+    </button>
+    <button id="analyze-btn" class="bg-purple-700 hover:bg-purple-600 text-white text-sm px-3 py-1 rounded">
+      🔍 Anomalie-Analyse
+    </button>
+
+    <div id="new-devices" class="text-xs text-amber-400"></div>
+    <span id="status" class="text-xs text-slate-400 ml-auto"></span>
+    </div>
+  </header>
+
+  <main class="flex-1 flex flex-col md:flex-row min-h-0 relative z-0">
+    <div id="cy" class="flex-1 min-h-[300px]"></div>
+
+    <div class="md:w-[420px] border-t md:border-t-0 md:border-l border-white/10 overflow-y-auto bg-slate-900/40 backdrop-blur-xl shadow-2xl">
+      <details open class="border-b border-white/5">
+        <summary class="cursor-pointer select-none px-2 py-2 text-xs font-semibold text-slate-200 bg-slate-800/50 backdrop-blur-md sticky top-0 uppercase tracking-wider">
+          Ports — Häkchen setzen, um darauf zu filtern (Rest wird ausgeblendet)
+        </summary>
+        <div class="grid grid-cols-2 gap-2 p-2">
+          <div>
+            <div class="text-[10px] uppercase text-slate-400 px-1 mb-0.5">Quell-Ports (Senden)</div>
+            <div class="max-h-48 overflow-y-auto border border-slate-700 rounded">
+              <table class="w-full text-[11px]">
+                <thead class="sticky top-0 bg-slate-800 text-slate-400">
+                  <tr>
+                    <th class="px-1 py-0.5 w-4"></th>
+                    <th class="text-left px-1 py-0.5">Port</th>
+                    <th class="text-right px-1 py-0.5">Bytes</th>
+                  </tr>
+                </thead>
+                <tbody id="ports-src-body"></tbody>
+              </table>
+            </div>
+          </div>
+          <div>
+            <div class="text-[10px] uppercase text-slate-400 px-1 mb-0.5">Ziel-Ports (Empfangen)</div>
+            <div class="max-h-48 overflow-y-auto border border-slate-700 rounded">
+              <table class="w-full text-[11px]">
+                <thead class="sticky top-0 bg-slate-800 text-slate-400">
+                  <tr>
+                    <th class="px-1 py-0.5 w-4"></th>
+                    <th class="text-left px-1 py-0.5">Port</th>
+                    <th class="text-right px-1 py-0.5">Bytes</th>
+                  </tr>
+                </thead>
+                <tbody id="ports-dst-body"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <details open class="border-b border-white/5">
+        <summary class="cursor-pointer select-none px-2 py-2 text-xs font-semibold text-slate-200 bg-slate-800/50 backdrop-blur-md sticky top-0 uppercase tracking-wider">
+          Internet gesamt (FritzBox WAN)
+        </summary>
+        <div class="p-2">
+          <canvas id="wan-chart" height="160"></canvas>
+        </div>
+      </details>
+
+      <details open class="border-b border-white/5">
+        <summary class="cursor-pointer select-none px-2 py-2 text-xs font-semibold text-slate-200 bg-slate-800/50 backdrop-blur-md sticky top-0 uppercase tracking-wider">
+          Internet Heavy Talker
+        </summary>
+        <div class="p-2">
+          <canvas id="internet-chart" height="180"></canvas>
+        </div>
+      </details>
+
+      <details class="border-b border-white/5">
+        <summary class="cursor-pointer select-none px-2 py-2 text-xs font-semibold text-slate-200 bg-slate-800/50 backdrop-blur-md sticky top-0 uppercase tracking-wider">
+          Protokoll-Verteilung
+        </summary>
+        <div class="p-2">
+          <canvas id="proto-chart" height="160"></canvas>
+        </div>
+      </details>
+
+      <details class="border-b border-white/5">
+        <summary class="cursor-pointer select-none px-2 py-2 text-xs font-semibold text-slate-200 bg-slate-800/50 backdrop-blur-md sticky top-0 uppercase tracking-wider">
+          Verlauf
+        </summary>
+        <div class="p-2">
+          <select id="timeseries-device" class="w-full mb-2 bg-slate-700 text-slate-100 rounded px-2 py-1 text-xs border border-slate-600">
+            <option value="all">Gesamt</option>
+          </select>
+    <input type="datetime-local" id="custom-start" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Start">
+    <span id="custom-separator" class="hidden text-slate-400 text-sm">bis</span>
+    <input type="datetime-local" id="custom-end" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Ende">
+          <canvas id="timeseries-chart" height="160"></canvas>
+        </div>
+      </details>
+
+      <table class="w-full text-xs">
+        <thead class="sticky top-0 bg-slate-800/80 backdrop-blur-md text-slate-300 uppercase tracking-wider text-[10px]">
+          <tr>
+            <th class="text-left px-2 py-1">Quelle</th>
+            <th class="text-left px-2 py-1">Ziel</th>
+            <th class="text-left px-2 py-1">App/Proto</th>
+            <th class="text-right px-2 py-1">Bytes</th>
+          </tr>
+        </thead>
+        <tbody id="flows-body"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <div id="analysis-overlay" class="hidden fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+    <div class="bg-slate-800 border border-slate-600 rounded-lg max-w-2xl w-full max-h-[80vh] flex flex-col">
+      <div class="flex items-center justify-between px-4 py-2 border-b border-slate-700">
+        <h2 class="font-semibold text-white text-sm">🔍 Anomalie-Analyse <span id="analysis-model" class="text-slate-400 font-normal"></span></h2>
+        <button id="analysis-close" class="text-slate-400 hover:text-white text-lg leading-none">&times;</button>
+      </div>
+      <div id="analysis-body" class="p-4 overflow-y-auto text-sm leading-relaxed"></div>
+    </div>
+  </div>
+
+<script>
+const cy = cytoscape({
+  container: document.getElementById('cy'),
+  style: [
+    {
+      selector: 'node',
+      style: {
+        'background-color': function(n) {
+          if (n.data('threat_level') > 0) return '#ef4444'; // Red for threat
+          if (n.data('is_known_good') > 0) return '#10b981'; // Green for known good
+          return n.data('is_lan') ? '#0891b2' : '#64748b'; // Cyan for LAN, Gray for WAN
+        },
+        'label': 'data(label)',
+        'color': function(n) { 
+          if (n.data('threat_level') > 0) return '#fca5a5';
+          if (n.data('is_known_good') > 0) return '#6ee7b7';
+          return '#cbd5e1'; 
+        },
+        'font-size': 9,
+        'text-valign': 'bottom',
+        'text-margin-y': 4,
+        'width': 'data(size)',
+        'height': 'data(size)',
+        'border-width': function(n) { return (n.data('threat_level') > 0 || n.data('is_known_good') > 0) ? 2 : 1; },
+        'border-color': function(n) { 
+          if (n.data('threat_level') > 0) return '#b91c1c';
+          if (n.data('is_known_good') > 0) return '#047857';
+          return '#1e293b'; 
+        },
+      }
+    },
+    {
+      selector: 'edge',
+      style: {
+        'width': 'data(width)',
+        'line-color': '#475569',
+        'target-arrow-color': '#475569',
+        'target-arrow-shape': 'triangle',
+        'curve-style': 'bezier',
+        'opacity': 0.7,
+        'label': 'data(label)',
+        'font-size': 8,
+        'color': '#94a3b8',
+        'text-rotation': 'autorotate',
+      }
+    },
+  ],
+});
+
+let cyTippy = null;
+cy.on('mouseover', 'node', function(e) {
+  const n = e.target;
+  let threat = '';
+  if (n.data('threat_level') > 0) threat = '<div class="text-red-400 font-bold mb-1">⚠️ Bedrohung erkannt</div>';
+  else if (n.data('is_known_good') > 0) threat = '<div class="text-emerald-400 font-bold mb-1">✅ Known Good</div>';
+  
+  const country = n.data('country') ? getFlagEmoji(n.data('country')) + ' ' + n.data('country') : '';
+  const isLan = n.data('is_lan') ? 'LAN Gerät' : 'Extern (' + country + ')';
+  
+  const content = document.createElement('div');
+  content.className = 'text-xs p-1';
+  content.innerHTML = `
+    ${threat}
+    <div class="font-bold text-sm mb-1 text-white">${n.data('label')}</div>
+    <div class="text-slate-300 mb-1">${n.data('id')}</div>
+    <div class="text-slate-400">${isLan}</div>
+    <div class="text-cyan-400 font-semibold mt-1">${humanBytes(n.data('bytes'))}</div>
+  `;
+  
+  cyTippy = tippy(document.createElement('div'), {
+    getReferenceClientRect: () => {
+      const bb = n.renderedBoundingBox();
+      return { width: bb.w, height: bb.h, top: bb.y1, bottom: bb.y2, left: bb.x1, right: bb.x2 };
+    },
+    trigger: 'manual',
+    content: content,
+    theme: 'translucent',
+    placement: 'top',
+    animation: 'scale',
+  });
+  cyTippy.show();
+});
+cy.on('mouseout', 'node', function(e) {
+  if (cyTippy) { cyTippy.destroy(); cyTippy = null; }
+});
+cy.on('tap', 'node', function(e) {
+  const node = e.target;
+  cy.elements().removeClass('dimmed').removeClass('highlighted');
+  if (node.hasClass('highlighted-focus')) {
+    node.removeClass('highlighted-focus');
+    return;
+  }
+  cy.nodes().removeClass('highlighted-focus');
+  node.addClass('highlighted-focus');
+  
+  const connected = node.neighborhood();
+  cy.elements().difference(connected).difference(node).addClass('dimmed');
+  connected.addClass('highlighted');
+  node.addClass('highlighted');
+});
+cy.on('tap', function(e) {
+  if (e.target === cy) {
+    cy.elements().removeClass('dimmed').removeClass('highlighted');
+    cy.nodes().removeClass('highlighted-focus');
+  }
+});
+
+// Active port filters, keyed as "<proto>:<port>". Empty set = no filter.
+const selectedSrc = new Set();
+const selectedDst = new Set();
+let lastGraphData = null;
+let lastFlowsData = null;
+
+function getFlagEmoji(countryCode) {
+  if (!countryCode) return '';
+  const codePoints = countryCode.toUpperCase().split('').map(char => 127397 + char.charCodeAt());
+  return String.fromCodePoint(...codePoints);
+}
+
+function portKey(proto, port) {
+  return `${proto}:${port}`;
+}
+
+function edgeVisible(e) {
+  const srcOk = selectedSrc.size === 0 || selectedSrc.has(portKey(e.proto, e.src_port));
+  const dstOk = selectedDst.size === 0 || selectedDst.has(portKey(e.proto, e.port));
+  return srcOk && dstOk;
+}
+
+function flowVisible(f) {
+  const srcOk = selectedSrc.size === 0 || selectedSrc.has(portKey(f.proto, f.src_port));
+  const dstOk = selectedDst.size === 0 || selectedDst.has(portKey(f.proto, f.dst_port));
+  return srcOk && dstOk;
+}
+
+function renderGraph() {
+  if (!lastGraphData) return;
+  const data = lastGraphData;
+  const hideKnown = document.getElementById('hide-known').checked;
+  const filterActive = selectedSrc.size > 0 || selectedDst.size > 0;
+
+  // 1. Filter Nodes
+  let nodes = data.nodes;
+  if (hideKnown) {
+    nodes = nodes.filter(n => n.data.is_lan || !n.data.is_known_good);
+  }
+
+  // Prevent Hairball: Limit normal external nodes to Top 50 by bytes
+  const externalNodes = nodes.filter(n => !n.data.is_lan && n.data.threat_level === 0).sort((a,b) => b.data.bytes - a.data.bytes);
+  const allowedExternal = new Set(externalNodes.slice(0, 50).map(n => n.data.id));
+  
+  nodes = nodes.filter(n => n.data.is_lan || n.data.threat_level > 0 || allowedExternal.has(n.data.id));
+  const validIds = new Set(nodes.map(n => n.data.id));
+
+  // 2. Filter Edges
+  let edges = data.edges.filter(e => validIds.has(e.data.source) && validIds.has(e.data.target));
+
+  if (filterActive) {
+    edges = edges.filter(e => edgeVisible(e.data));
+    const ids = new Set();
+    for (const e of edges) { ids.add(e.data.source); ids.add(e.data.target); }
+    nodes = nodes.filter(n => ids.has(n.data.id));
+  }
+
+  const maxNodeBytes = Math.max(0, ...nodes.map(n => n.data.bytes));
+  const maxEdgeBytes = Math.max(0, ...edges.map(e => e.data.bytes));
+
+  const elements = [];
+  for (const n of nodes) {
+    elements.push({
+      data: { ...n.data, size: nodeSize(n.data.bytes, maxNodeBytes) }
+    });
+  }
+  for (const e of edges) {
+    elements.push({
+      data: {
+        ...e.data,
+        width: edgeWidth(e.data.bytes, maxEdgeBytes),
+        label: `${e.data.proto}:${e.data.port}`,
+      }
+    });
+  }
+
+  cy.elements().remove();
+  cy.add(elements);
+  cy.layout({ 
+    name: 'concentric', 
+    animate: false, 
+    concentric: function(node) {
+      return node.data('is_lan') ? 2 : 1;
+    },
+    levelWidth: function(nodes) {
+      return 1;
+    },
+    nodeDimensionsIncludeLabels: true,
+    spacingFactor: 1.5
+  }).run();
+}
+
+function renderFlowsTable() {
+  if (!lastFlowsData) return;
+  const tbody = document.getElementById('flows-body');
+  tbody.innerHTML = '';
+  for (const f of lastFlowsData.flows) {
+    if (!flowVisible(f)) continue;
+    const tr = document.createElement('tr');
+    const isThreat = f.src_threat > 0 || f.dst_threat > 0;
+    tr.className = `border-b border-slate-700/50 hover:bg-slate-700/30 ${isThreat ? 'bg-red-950/40 text-red-200' : ''}`;
+    
+    const srcFlag = getFlagEmoji(f.src_country);
+    const dstFlag = getFlagEmoji(f.dst_country);
+    
+    tr.innerHTML = `
+      <td class="px-2 py-1 whitespace-nowrap" title="${f.src_ip}:${f.src_port}">
+        <span class="mr-1">${srcFlag}</span>${f.src_host}:${f.src_port}
+      </td>
+      <td class="px-2 py-1 whitespace-nowrap" title="${f.dst_ip}:${f.dst_port}">
+        <span class="mr-1">${dstFlag}</span>${f.dst_host}:${f.dst_port}
+      </td>
+      <td class="px-2 py-1 uppercase" title="${f.proto}">${f.app || f.proto}</td>
+      <td class="px-2 py-1 text-right">${humanBytes(f.bytes)}</td>
+    `;
+    tbody.appendChild(tr);
+  }
+}
+
+function renderPortTable(tbodyId, rows, selectedSet) {
+  const tbody = document.getElementById(tbodyId);
+  tbody.innerHTML = '';
+  for (const r of rows) {
+    const key = portKey(r.proto, r.port);
+    const tr = document.createElement('tr');
+    tr.className = 'border-b border-slate-700/50 hover:bg-slate-700/30';
+    const label = r.service ? `${r.port} <span class="text-slate-500">(${r.service})</span>` : r.port;
+    tr.innerHTML = `
+      <td class="px-1 py-0.5"><input type="checkbox" data-key="${key}"${selectedSet.has(key) ? ' checked' : ''}></td>
+      <td class="px-1 py-0.5 uppercase">${r.proto}/${label}</td>
+      <td class="px-1 py-0.5 text-right whitespace-nowrap">${humanBytes(r.bytes)}</td>
+    `;
+    tr.querySelector('input').addEventListener('change', (ev) => {
+      if (ev.target.checked) selectedSet.add(key); else selectedSet.delete(key);
+      applyFilter();
+    });
+    tbody.appendChild(tr);
+  }
+}
+
+function applyFilter() {
+  const active = selectedSrc.size > 0 || selectedDst.size > 0;
+  document.getElementById('reset-filter').classList.toggle('hidden', !active);
+  renderGraph();
+  renderFlowsTable();
+}
+
+async function loadGraph(range) {
+  const res = await fetch(`/api/graph?${range}`);
+  lastGraphData = await res.json();
+  renderGraph();
+}
+
+async function loadFlows(range) {
+  const res = await fetch(`/api/flows?${range}&limit=100`);
+  lastFlowsData = await res.json();
+  renderFlowsTable();
+}
+
+async function loadPorts(range) {
+  const res = await fetch(`/api/ports?${range}`);
+  const data = await res.json();
+  renderPortTable('ports-src-body', data.src, selectedSrc);
+  renderPortTable('ports-dst-body', data.dst, selectedDst);
+}
+
+async function loadStats() {
+  const res = await fetch('/api/stats');
+  const s = await res.json();
+  const status = document.getElementById('status');
+  if (s.last_import) {
+    const d = new Date(s.last_import * 1000);
+    status.textContent = `${s.flow_count.toLocaleString()} Flows · letzter Import: ${d.toLocaleTimeString('de-DE')}`;
+  } else {
+    status.textContent = 'Noch keine Daten importiert';
+  }
+}
+
+const wanChart = new Chart(document.getElementById('wan-chart'), {
+  type: 'line',
+  data: { labels: [], datasets: [
+    { label: 'Gesendet', data: [], borderColor: '#0891b2', backgroundColor: '#0891b233', fill: true, tension: 0.2, pointRadius: 0 },
+    { label: 'Empfangen', data: [], borderColor: '#16a34a', backgroundColor: '#16a34a33', fill: true, tension: 0.2, pointRadius: 0 },
+  ] },
+  options: {
+    scales: {
+      x: { ticks: { color: '#94a3b8', font: { size: 9 } }, grid: { color: '#334155' } },
+      y: { ticks: { color: '#94a3b8', font: { size: 9 }, callback: (v) => humanBytes(v) + '/s' }, grid: { color: '#334155' } },
+    },
+    plugins: {
+      legend: { position: 'bottom', labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 10 } } },
+      tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${humanBytes(ctx.raw)}/s` } },
+    },
+  },
+});
+
+async function loadWanTraffic(range) {
+  const res = await fetch(`/api/wan-traffic?${range}`);
+  const data = await res.json();
+  wanChart.data.labels = data.samples.map(s => bucketLabel(s.bucket, data.bucket_seconds));
+  wanChart.data.datasets[0].data = data.samples.map(s => s.rate_sent);
+  wanChart.data.datasets[1].data = data.samples.map(s => s.rate_received);
+  wanChart.update();
+}
+
+const internetChart = new Chart(document.getElementById('internet-chart'), {
+  type: 'bar',
+  data: { labels: [], datasets: [
+    { label: 'Gesendet', data: [], backgroundColor: '#0891b2' },
+    { label: 'Empfangen', data: [], backgroundColor: '#16a34a' },
+  ] },
+  options: {
+    indexAxis: 'y',
+    scales: {
+      x: { stacked: true, ticks: { color: '#94a3b8', font: { size: 9 }, callback: (v) => humanBytes(v) }, grid: { color: '#334155' } },
+      y: { stacked: true, ticks: { color: '#cbd5e1', font: { size: 9 } }, grid: { color: '#334155' } },
+    },
+    plugins: {
+      legend: { position: 'bottom', labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 10 } } },
+      tooltip: {
+        callbacks: {
+          label: (ctx) => `${ctx.dataset.label}: ${humanBytes(ctx.raw)}`,
+          afterBody: (items) => {
+            const t = lastInternetTalkers[items[0].dataIndex];
+            return `Top-Ziel: ${t.top_peer}`;
+          },
+        },
+      },
+    },
+  },
+});
+
+let lastInternetTalkers = [];
+
+async function loadInternetTalkers(range) {
+  const res = await fetch(`/api/internet-talkers?${range}`);
+  const data = await res.json();
+  lastInternetTalkers = data.talkers;
+  internetChart.data.labels = data.talkers.map(t => t.hostname);
+  internetChart.data.datasets[0].data = data.talkers.map(t => t.sent);
+  internetChart.data.datasets[1].data = data.talkers.map(t => t.received);
+  internetChart.update();
+}
+
+const PROTO_COLORS = ['#0891b2', '#7c3aed', '#16a34a', '#d97706', '#dc2626', '#64748b', '#db2777'];
+
+const protoChart = new Chart(document.getElementById('proto-chart'), {
+  type: 'doughnut',
+  data: { labels: [], datasets: [{ data: [], backgroundColor: PROTO_COLORS, borderColor: '#1e293b' }] },
+  options: {
+    plugins: {
+      legend: { position: 'bottom', labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 10 } } },
+      tooltip: { callbacks: { label: (ctx) => `${ctx.label}: ${humanBytes(ctx.raw)}` } },
+    },
+  },
+});
+
+async function loadProtocols(range) {
+  const res = await fetch(`/api/protocols?${range}`);
+  const data = await res.json();
+  protoChart.data.labels = data.protocols.map(p => p.proto.toUpperCase());
+  protoChart.data.datasets[0].data = data.protocols.map(p => p.bytes);
+  protoChart.update();
+}
+
+const timeseriesChart = new Chart(document.getElementById('timeseries-chart'), {
+  type: 'line',
+  data: { labels: [], datasets: [] },
+  options: {
+    scales: {
+      x: { ticks: { color: '#94a3b8', font: { size: 9 } }, grid: { color: '#334155' } },
+      y: { ticks: { color: '#94a3b8', font: { size: 9 }, callback: (v) => humanBytes(v) }, grid: { color: '#334155' } },
+    },
+    plugins: {
+      legend: { position: 'bottom', labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 10 } } },
+      tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${humanBytes(ctx.raw)}` } },
+    },
+  },
+});
+
+function bucketLabel(ts, bucketSeconds) {
+  const d = new Date(ts * 1000);
+  return bucketSeconds >= 86400 ? d.toLocaleDateString('de-DE') : d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+}
+
+async function loadTimeseries(range, device) {
+  const res = await fetch(`/api/timeseries?${range}&device=${encodeURIComponent(device)}`);
+  const data = await res.json();
+  const datasets = [];
+  if (device === 'all') {
+    datasets.push({
+      label: 'Gesamt', data: data.sent.map(p => p.bytes),
+      borderColor: '#0891b2', backgroundColor: '#0891b233', fill: true, tension: 0.2, pointRadius: 0,
+    });
+    timeseriesChart.data.labels = data.sent.map(p => bucketLabel(p.bucket, data.bucket_seconds));
+  } else {
+    const buckets = [...new Set([...data.sent, ...data.received].map(p => p.bucket))].sort((a, b) => a - b);
+    const sentMap = Object.fromEntries(data.sent.map(p => [p.bucket, p.bytes]));
+    const recvMap = Object.fromEntries(data.received.map(p => [p.bucket, p.bytes]));
+    timeseriesChart.data.labels = buckets.map(b => bucketLabel(b, data.bucket_seconds));
+    datasets.push({
+      label: 'Gesendet', data: buckets.map(b => sentMap[b] || 0),
+      borderColor: '#0891b2', backgroundColor: '#0891b233', fill: true, tension: 0.2, pointRadius: 0,
+    });
+    datasets.push({
+      label: 'Empfangen', data: buckets.map(b => recvMap[b] || 0),
+      borderColor: '#16a34a', backgroundColor: '#16a34a33', fill: true, tension: 0.2, pointRadius: 0,
+    });
+  }
+  timeseriesChart.data.datasets = datasets;
+  timeseriesChart.update();
+}
+
+let devicesLoaded = false;
+
+async function loadDevices() {
+  const res = await fetch('/api/devices');
+  const data = await res.json();
+
+  if (!devicesLoaded) {
+    const select = document.getElementById('timeseries-device');
+    for (const d of data.devices) {
+      const opt = document.createElement('option');
+      opt.value = d.ip;
+      opt.textContent = d.hostname;
+      select.appendChild(opt);
+    }
+    devicesLoaded = true;
+  }
+
+  const newDevices = data.devices.filter(d => d.is_new);
+  const el = document.getElementById('new-devices');
+  el.textContent = newDevices.length > 0
+    ? `🆕 Neue Geräte: ${newDevices.map(d => d.hostname).join(', ')}`
+    : '';
+}
+
+async function refresh() {
+  const range = getTimeParams();
+  const device = document.getElementById('timeseries-device').value;
+  await Promise.all([
+    loadGraph(range), loadFlows(range), loadPorts(range), loadStats(),
+    loadProtocols(range), loadTimeseries(range, device), loadDevices(),
+    loadInternetTalkers(range), loadWanTraffic(range),
+  ]);
+}
+
+document.getElementById('refresh').addEventListener('click', refresh);
+document.getElementById('range').addEventListener('change', refresh);
+document.getElementById('hide-known').addEventListener('change', renderGraph);
+document.getElementById('timeseries-device').addEventListener('change', () => {
+  const range = getTimeParams();
+  const device = document.getElementById('timeseries-device').value;
+  loadTimeseries(range, device);
+});
+document.getElementById('reset-filter').addEventListener('click', () => {
+  selectedSrc.clear();
+  selectedDst.clear();
+  refresh();
+});
+
+const SEVERITY_STYLES = {
+  high:   'border-red-600 bg-red-950/40 text-red-300',
+  medium: 'border-amber-600 bg-amber-950/40 text-amber-300',
+  low:    'border-slate-600 bg-slate-700/40 text-slate-300',
+};
+const SEVERITY_LABELS = { high: 'Hoch', medium: 'Mittel', low: 'Niedrig' };
+
+function renderAnalysis(data) {
+  let html = `<p class="mb-3">${escapeHtml(data.summary)}</p>`;
+  if (data.findings && data.findings.length > 0) {
+    for (const f of data.findings) {
+      const style = SEVERITY_STYLES[f.severity] || SEVERITY_STYLES.low;
+      const label = SEVERITY_LABELS[f.severity] || f.severity;
+      html += `
+        <div class="border rounded p-2 mb-2 ${style}">
+          <div class="flex items-center justify-between mb-1">
+            <span class="font-semibold">${escapeHtml(f.title)}</span>
+            <span class="text-[10px] uppercase tracking-wide px-1.5 py-0.5 rounded border ${style}">${label}</span>
+          </div>
+          <div class="text-slate-300">${escapeHtml(f.description)}</div>
+        </div>`;
+    }
+  }
+  return html;
+}
+
+const analyzeBtn = document.getElementById('analyze-btn');
+const analysisOverlay = document.getElementById('analysis-overlay');
+const analysisBody = document.getElementById('analysis-body');
+const analysisModel = document.getElementById('analysis-model');
+
+analyzeBtn.addEventListener('click', async () => {
+  const range = getTimeParams();
+  analysisOverlay.classList.remove('hidden');
+  analysisModel.textContent = '';
+  analysisBody.innerHTML = '<p class="text-slate-400">Analysiere Traffic, das kann je nach Modell 1-2 Minuten dauern...</p>';
+  analyzeBtn.disabled = true;
+  try {
+    const res = await fetch(`/api/analyze?${range}`, { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) {
+      analysisBody.innerHTML = `<p class="text-red-400">${escapeHtml(data.detail || 'Fehler bei der Analyse.')}</p>`;
+      return;
+    }
+    analysisModel.textContent = `(${data.model})`;
+    analysisBody.innerHTML = renderAnalysis(data);
+  } catch (err) {
+    analysisBody.innerHTML = `<p class="text-red-400">${escapeHtml(String(err))}</p>`;
+  } finally {
+    analyzeBtn.disabled = false;
+  }
+});
+
+document.getElementById('analysis-close').addEventListener('click', () => {
+  analysisOverlay.classList.add('hidden');
+});
+analysisOverlay.addEventListener('click', (ev) => {
+  if (ev.target === analysisOverlay) analysisOverlay.classList.add('hidden');
+});
+
+refresh();
+</script>
+</body>
+</html>

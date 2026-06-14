@@ -1,0 +1,13 @@
+[Unit]
+Description=Set enx6c1ff76157a7 (mirror NIC) promiscuous
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/sbin/ip link set dev enx6c1ff76157a7 promisc on
+ExecStart=/sbin/ip link set dev enx6c1ff76157a7 up
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

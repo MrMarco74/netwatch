@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Watcher — Geo-Map</title>
+<link rel="stylesheet" href="/static/vendor/jsvectormap.min.css" />
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/vendor/jsvectormap.min.js"></script>
+<script src="/static/vendor/world.js"></script>
+<script src="/static/common.js"></script>
+<script src="/static/capture_modal.js"></script>
+</head>
+<body class="bg-slate-950 bg-gradient-to-br from-slate-950 via-[#0f172a] to-slate-900 text-slate-200 h-screen flex flex-col font-sans overflow-hidden">
+
+
+    <header class="flex flex-wrap items-center gap-4 px-4 py-3 border-b border-white/10 bg-slate-900/60 backdrop-blur-md shadow-lg z-10 sticky top-0">
+    <div class="flex items-center gap-3">
+      <h1 class="text-lg font-semibold text-white tracking-wide">Network Watcher</h1>
+      <span class="text-[10px] text-cyan-400 font-mono bg-cyan-950/50 px-1.5 py-0.5 rounded border border-cyan-800/50">v2.0</span>
+    </div>
+    
+    <nav class="flex items-center gap-1.5 flex-wrap">
+      <a href="/" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
+      <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
+      <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
+      <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
+      <a href="/map" class="bg-cyan-700/80 border-cyan-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
+      <a href="/targets" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
+      <a href="/captures" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💾 Captures</a>
+            <a href="/alerts" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🚨 Alerts</a>
+      <a href="/services" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Services</a>
+      <a href="/clients" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">👥 Clients</a>
+      <a href="/docs" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📖 Doku</a>
+    </nav>
+
+    <div class="ml-auto flex items-center gap-3 flex-wrap">
+      <select id="range" class="bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600">
+        <option value="5m">Letzte 5 Min</option>
+        <option value="1h">Letzte 1 Std</option>
+        <option value="24h" selected>Letzte 24 Std</option>
+        <option value="7d">Letzte 7 Tage</option>
+        <option value="30d">Letzte 30 Tage</option>
+        <option value="custom">Benutzerdefiniert</option>
+      </select>
+    <input type="datetime-local" id="custom-start" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Start">
+    <span id="custom-separator" class="hidden text-slate-400 text-sm">bis</span>
+    <input type="datetime-local" id="custom-end" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Ende">
+      <button id="btn-pcap" onclick="const t = prompt('Gib einen Ländercode (z.B. US, DE) oder eine Client-IP ein:'); if(t){ const isC = t.length <= 3; openCaptureModal(t, isC); }" class="bg-red-700/80 hover:bg-red-600 border border-red-600/50 text-white text-sm px-3 py-1 rounded backdrop-blur-sm transition-colors mr-2">🔴 PCAP</button>
+      <button id="refresh" class="bg-cyan-700/80 hover:bg-cyan-600 border border-cyan-600/50 text-white text-sm px-3 py-1 rounded backdrop-blur-sm transition-colors">Aktualisieren</button>
+    </div>
+  </header>
+
+  <main class="flex-1 p-4 relative flex flex-col">
+    <div class="flex-1 bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl shadow-xl p-2 relative">
+      <div id="map" class="w-full h-full"></div>
+    </div>
+    <div id="legend" class="mt-4 flex gap-4 text-xs font-mono text-slate-400 justify-center"></div>
+  </main>
+
+<script>
+let map;
+
+async function loadData() {
+  const range = getTimeParams();
+  const res = await fetch(`/api/geo-traffic?${range}`);
+  const data = await res.json();
+  
+  if (map) {
+    map.destroy();
+    document.getElementById('map').innerHTML = '';
+  }
+  
+  // Prepare data for jsvectormap (ISO 3166-1 alpha-2)
+  const seriesData = {};
+  const tooltipData = {};
+  const seriesDataLog = {};
+  for (const [code, info] of Object.entries(data.countries)) {
+    if (info.bytes <= 0) continue;
+
+    seriesData[code.toUpperCase()] = info.bytes;
+    tooltipData[code.toUpperCase()] = info.targets;
+    // Logarithmic scale so countries with tiny traffic compared to GBs are still visible
+    seriesDataLog[code.toUpperCase()] = Math.max(1, Math.log10(info.bytes));
+  }
+
+  map = new jsVectorMap({
+    selector: '#map',
+    map: 'world',
+    backgroundColor: 'transparent',
+    regionStyle: {
+      initial: { fill: 'rgba(255, 255, 255, 0.02)', stroke: '#1e293b', strokeWidth: 0.5 },
+      hover: { fill: '#38bdf8' }
+    },
+    visualizeData: {
+      // Start with a clearly visible dark cyan instead of black/slate
+      scale: ['#0891b2', '#0284c7', '#38bdf8'],
+      values: seriesDataLog
+    },
+    onRegionClick(event, code) {
+      if (!seriesData[code.toUpperCase()]) return;
+      window.location.href = `/country?code=${code.toUpperCase()}`;
+    },
+    onRegionTooltipShow(event, tooltip, code) {
+      if (!seriesData[code]) {
+        event.preventDefault();
+        if (tooltip.hide) tooltip.hide();
+        if (tooltip.getElement) tooltip.getElement().style.display = 'none';
+        return;
+      }
+      
+      if (tooltip.getElement) tooltip.getElement().style.display = '';
+      
+      const bytes = seriesData[code] || 0;
+      const targets = tooltipData[code] || [];
+      
+      let targetsHtml = '';
+      if (targets.length > 0) {
+        targetsHtml = '<div style="margin-top: 6px; text-align: left; font-size: 11px; border-top: 1px solid #334155; padding-top: 4px;">' +
+          targets.map(t => `<div style="display:flex; justify-content:space-between; gap:12px;"><span style="color:#94a3b8; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:120px;">${t.host}</span> <span style="color:#38bdf8">${humanBytes(t.bytes)}</span></div>`).join('') +
+          '</div>';
+      }
+
+      tooltip.text(`
+        <div style="text-align:center; padding: 2px;">
+          <b style="font-size: 13px;">${tooltip.text()}</b><br/>
+          <span style="color:#38bdf8; font-weight: bold;">${humanBytes(bytes)}</span>
+          ${targetsHtml}
+        </div>
+      `, true); // true for html
+    }
+  });
+
+  // Disable hover/click for countries with no data
+  let styleEl = document.getElementById('map-inert-styles');
+  if (!styleEl) {
+    styleEl = document.createElement('style');
+    styleEl.id = 'map-inert-styles';
+    document.head.appendChild(styleEl);
+  }
+  let css = '';
+  for (const code of Object.keys(map.regions)) {
+    if (!seriesData[code]) {
+      css += `path.jvm-region[data-code="${code}"] { pointer-events: none; }\n`;
+    }
+  }
+  styleEl.innerHTML = css;
+}
+
+document.getElementById('refresh').addEventListener('click', loadData);
+document.getElementById('range').addEventListener('change', loadData);
+loadData();
+</script>
+</body>
+</html>

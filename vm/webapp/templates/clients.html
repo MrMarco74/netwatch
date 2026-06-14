@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Watcher — Clients &amp; Kategorien</title>
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/common.js"></script>
+</head>
+<body class="bg-slate-950 bg-gradient-to-br from-slate-950 via-[#0f172a] to-slate-900 text-slate-200 h-screen flex flex-col font-sans overflow-hidden">
+
+    <header class="flex flex-wrap items-center gap-4 px-4 py-3 border-b border-white/10 bg-slate-900/60 backdrop-blur-md shadow-lg z-10 sticky top-0">
+    <div class="flex items-center gap-3">
+      <h1 class="text-lg font-semibold text-white tracking-wide">Network Watcher</h1>
+    </div>
+
+    <nav class="flex items-center gap-1.5 flex-wrap">
+      <a href="/" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
+      <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
+      <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
+      <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
+      <a href="/map" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
+      <a href="/targets" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
+      <a href="/captures" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💾 Captures</a>
+      <a href="/alerts" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🚨 Alerts</a>
+      <a href="/services" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Services</a>
+      <a href="/clients" class="bg-cyan-700/80 border-cyan-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">👥 Clients</a>
+      <a href="/docs" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📖 Doku</a>
+    </nav>
+    </header>
+
+    <main class="flex-1 p-6 overflow-y-auto">
+        <div class="max-w-6xl mx-auto space-y-6">
+            <div>
+                <h2 class="text-2xl font-bold text-white mb-2 flex items-center gap-2">
+                    <span class="text-cyan-500">👥</span> Clients &amp; Kategorien
+                </h2>
+                <p class="text-slate-400 text-sm">Alle im Netzwerk gesehenen Geräte. Erstelle eigene Kategorien und ordne Geräte ihnen zu.</p>
+            </div>
+
+            <!-- Category management -->
+            <div class="bg-slate-900 border border-slate-700 rounded-xl p-4 shadow-lg">
+                <h3 class="text-sm font-semibold text-slate-300 mb-3 uppercase tracking-wider">Kategorien</h3>
+                <div id="category-list" class="flex flex-wrap gap-2 mb-4">
+                    <!-- Dynamically populated -->
+                </div>
+                <form id="category-form" class="flex flex-wrap items-center gap-2">
+                    <input type="text" id="category-name" placeholder="Neue Kategorie..." required
+                           class="bg-slate-800 border border-slate-600 rounded px-2 py-1 text-sm text-slate-100 focus:outline-none focus:border-cyan-500">
+                    <input type="color" id="category-color" value="#0891b2"
+                           class="bg-slate-800 border border-slate-600 rounded h-8 w-12 cursor-pointer">
+                    <button type="submit" class="bg-cyan-700/80 hover:bg-cyan-600 border border-cyan-600/50 text-white text-sm px-3 py-1 rounded transition-colors">
+                        + Hinzufügen
+                    </button>
+                    <span id="category-error" class="text-xs text-red-400"></span>
+                </form>
+            </div>
+
+            <!-- Client list -->
+            <div class="bg-slate-900 border border-slate-700 rounded-xl overflow-hidden shadow-lg">
+                <div class="p-3 border-b border-slate-700 flex flex-wrap items-center gap-2">
+                    <input type="text" id="client-filter" placeholder="Filter nach Hostname oder IP..."
+                           class="flex-1 min-w-[200px] max-w-sm bg-slate-800 border border-slate-600 rounded px-2 py-1 text-sm text-slate-100 focus:outline-none focus:border-cyan-500">
+                    <select id="category-filter" class="bg-slate-800 border border-slate-600 rounded px-2 py-1 text-sm text-slate-100 focus:outline-none focus:border-cyan-500">
+                        <option value="">Alle Kategorien</option>
+                        <option value="none">– Ohne Kategorie –</option>
+                    </select>
+                </div>
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-800 border-b border-slate-700 text-xs uppercase tracking-wider text-slate-400">
+                            <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="hostname">Client<span class="sort-arrow"></span></th>
+                            <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="ip">IP-Adresse<span class="sort-arrow"></span></th>
+                            <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="first_seen">Zuerst gesehen<span class="sort-arrow"></span></th>
+                            <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="last_seen">Zuletzt gesehen<span class="sort-arrow"></span></th>
+                            <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="category_name">Kategorie<span class="sort-arrow"></span></th>
+                        </tr>
+                    </thead>
+                    <tbody id="clients-body" class="text-sm">
+                        <!-- Dynamically populated -->
+                    </tbody>
+                </table>
+                <div id="no-clients" class="hidden text-center py-10 text-slate-500">
+                    Keine Clients gefunden.
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        let allClients = [];
+        let allCategories = [];
+        let sortKey = 'last_seen';
+        let sortDir = 'desc';
+
+        function ipToSortable(ip) {
+            const parts = ip.split('.');
+            if (parts.length === 4 && parts.every(p => /^\d+$/.test(p))) {
+                return parts.map(p => p.padStart(3, '0')).join('.');
+            }
+            return ip;
+        }
+
+        function updateCategoryFilterOptions() {
+            const sel = document.getElementById('category-filter');
+            const current = sel.value;
+            let opts = '<option value="">Alle Kategorien</option><option value="none">– Ohne Kategorie –</option>';
+            for (const c of allCategories) {
+                opts += `<option value="${c.id}">${escapeHtml(c.name)}</option>`;
+            }
+            sel.innerHTML = opts;
+            sel.value = current;
+        }
+
+        function updateSortArrows() {
+            document.querySelectorAll('th[data-sort]').forEach(th => {
+                const arrow = th.querySelector('.sort-arrow');
+                if (th.dataset.sort === sortKey) {
+                    arrow.textContent = sortDir === 'asc' ? ' ▲' : ' ▼';
+                } else {
+                    arrow.textContent = '';
+                }
+            });
+        }
+
+        function categoryOptionsHtml(selectedId) {
+            let opts = `<option value="" ${!selectedId ? 'selected' : ''}>– Keine –</option>`;
+            for (const c of allCategories) {
+                opts += `<option value="${c.id}" ${c.id === selectedId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`;
+            }
+            return opts;
+        }
+
+        function renderCategories() {
+            const list = document.getElementById('category-list');
+            if (allCategories.length === 0) {
+                list.innerHTML = '<span class="text-xs text-slate-500">Noch keine eigenen Kategorien angelegt.</span>';
+                return;
+            }
+            list.innerHTML = allCategories.map(c => `
+                <span class="inline-flex items-center gap-2 text-xs font-medium px-2.5 py-1 rounded-full border"
+                      style="background-color: ${c.color}22; border-color: ${c.color}; color: ${c.color}">
+                    <span class="w-2 h-2 rounded-full" style="background-color: ${c.color}"></span>
+                    ${escapeHtml(c.name)}
+                    <button title="Kategorie löschen" data-id="${c.id}" class="delete-category-btn text-slate-400 hover:text-red-400 transition-colors">✕</button>
+                </span>
+            `).join('');
+
+            list.querySelectorAll('.delete-category-btn').forEach(btn => {
+                btn.addEventListener('click', () => deleteCategory(parseInt(btn.dataset.id, 10)));
+            });
+
+            updateCategoryFilterOptions();
+        }
+
+        function renderClients() {
+            const tbody = document.getElementById('clients-body');
+            const noClients = document.getElementById('no-clients');
+            const filter = document.getElementById('client-filter').value.trim().toLowerCase();
+            const categoryFilter = document.getElementById('category-filter').value;
+
+            let filtered = allClients.filter(c =>
+                !filter || c.hostname.toLowerCase().includes(filter) || c.ip.toLowerCase().includes(filter)
+            );
+
+            if (categoryFilter === 'none') {
+                filtered = filtered.filter(c => !c.category_id);
+            } else if (categoryFilter) {
+                const catId = parseInt(categoryFilter, 10);
+                filtered = filtered.filter(c => c.category_id === catId);
+            }
+
+            filtered = filtered.slice().sort((a, b) => {
+                let va, vb;
+                switch (sortKey) {
+                    case 'ip':
+                        va = ipToSortable(a.ip);
+                        vb = ipToSortable(b.ip);
+                        break;
+                    case 'first_seen':
+                    case 'last_seen':
+                        va = a[sortKey];
+                        vb = b[sortKey];
+                        break;
+                    case 'category_name':
+                        va = a.category_name || '';
+                        vb = b.category_name || '';
+                        break;
+                    default:
+                        va = (a.hostname || '').toLowerCase();
+                        vb = (b.hostname || '').toLowerCase();
+                }
+                let cmp;
+                if (typeof va === 'number' && typeof vb === 'number') {
+                    cmp = va - vb;
+                } else {
+                    cmp = String(va).localeCompare(String(vb));
+                }
+                return sortDir === 'asc' ? cmp : -cmp;
+            });
+
+            updateSortArrows();
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = '';
+                noClients.classList.remove('hidden');
+                return;
+            }
+            noClients.classList.add('hidden');
+
+            tbody.innerHTML = filtered.map(c => {
+                const fdate = new Date(c.first_seen * 1000).toLocaleString('de-DE');
+                const ldate = new Date(c.last_seen * 1000).toLocaleString('de-DE');
+                const newBadge = c.is_new
+                    ? '<span class="ml-2 text-[10px] font-semibold text-emerald-400 bg-emerald-900/40 px-1.5 py-0.5 rounded border border-emerald-500/30">NEU</span>'
+                    : '';
+                return `
+                <tr class="border-b border-slate-800 hover:bg-slate-800/50 transition-colors">
+                    <td class="p-3 font-medium text-slate-200">
+                        <a href="/client?ip=${c.ip}" class="hover:underline hover:text-cyan-400">${escapeHtml(c.hostname)}</a>${newBadge}
+                    </td>
+                    <td class="p-3 font-mono text-xs text-cyan-400">${c.ip}</td>
+                    <td class="p-3 whitespace-nowrap text-xs text-slate-500">${fdate}</td>
+                    <td class="p-3 whitespace-nowrap text-xs text-slate-300">${ldate}</td>
+                    <td class="p-3">
+                        <select data-ip="${c.ip}" class="category-select bg-slate-800 border border-slate-600 rounded px-2 py-1 text-xs text-slate-100 focus:outline-none focus:border-cyan-500">
+                            ${categoryOptionsHtml(c.category_id)}
+                        </select>
+                    </td>
+                </tr>
+                `;
+            }).join('');
+
+            tbody.querySelectorAll('.category-select').forEach(sel => {
+                sel.addEventListener('change', () => assignCategory(sel.dataset.ip, sel.value));
+            });
+        }
+
+        async function loadCategories() {
+            const res = await fetch('/api/categories');
+            const data = await res.json();
+            allCategories = data.categories;
+            renderCategories();
+        }
+
+        async function loadClients() {
+            try {
+                const res = await fetch('/api/devices');
+                const data = await res.json();
+                allClients = data.devices;
+                renderClients();
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function assignCategory(ip, categoryId) {
+            await fetch(`/api/devices/${ip}/category`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ category_id: categoryId ? parseInt(categoryId, 10) : null })
+            });
+            const c = allClients.find(x => x.ip === ip);
+            if (c) {
+                const cat = allCategories.find(x => x.id === parseInt(categoryId, 10));
+                c.category_id = cat ? cat.id : null;
+                c.category_name = cat ? cat.name : null;
+                c.category_color = cat ? cat.color : null;
+            }
+        }
+
+        async function deleteCategory(categoryId) {
+            if (!confirm('Diese Kategorie wirklich löschen? Zuordnungen zu Geräten gehen verloren.')) return;
+            await fetch(`/api/categories/${categoryId}`, { method: 'DELETE' });
+            await loadCategories();
+            for (const c of allClients) {
+                if (c.category_id === categoryId) {
+                    c.category_id = null;
+                    c.category_name = null;
+                    c.category_color = null;
+                }
+            }
+            renderClients();
+        }
+
+        document.getElementById('category-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const nameInput = document.getElementById('category-name');
+            const colorInput = document.getElementById('category-color');
+            const errEl = document.getElementById('category-error');
+            errEl.textContent = '';
+
+            const res = await fetch('/api/categories', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ name: nameInput.value, color: colorInput.value })
+            });
+
+            if (!res.ok) {
+                const err = await res.json();
+                errEl.textContent = err.detail || 'Fehler beim Anlegen';
+                return;
+            }
+            nameInput.value = '';
+            await loadCategories();
+            renderClients();
+        });
+
+        document.getElementById('client-filter').addEventListener('input', renderClients);
+        document.getElementById('category-filter').addEventListener('change', renderClients);
+
+        document.querySelectorAll('th[data-sort]').forEach(th => {
+            th.addEventListener('click', () => {
+                const key = th.dataset.sort;
+                if (sortKey === key) {
+                    sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+                } else {
+                    sortKey = key;
+                    sortDir = (key === 'first_seen' || key === 'last_seen') ? 'desc' : 'asc';
+                }
+                renderClients();
+            });
+        });
+
+        (async function init() {
+            await loadCategories();
+            await loadClients();
+        })();
+    </script>
+</body>
+</html>

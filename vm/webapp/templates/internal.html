@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Watcher — LAN Interne Kommunikation</title>
+<link rel="stylesheet" href="/static/vendor/tippy-scale.css" />
+<link rel="stylesheet" href="/static/vendor/tippy-translucent.css" />
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/vendor/cytoscape.min.js"></script>
+<script src="/static/vendor/popper.min.js"></script>
+<script src="/static/vendor/tippy.min.js"></script>
+<script src="/static/vendor/chart.js"></script>
+<script src="/static/common.js"></script>
+<style>
+  body { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  #cy { width: 100%; height: 100%; background: transparent; }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+</style>
+</head>
+<body class="bg-slate-950 bg-gradient-to-br from-slate-950 via-[#0f172a] to-cyan-950/30 text-slate-200 h-screen flex flex-col font-sans overflow-hidden">
+
+    <header class="flex flex-wrap items-center gap-4 px-4 py-3 border-b border-white/10 bg-slate-900/60 backdrop-blur-md shadow-lg z-10 sticky top-0">
+    <div class="flex items-center gap-3">
+      <h1 class="text-lg font-semibold text-white tracking-wide">Network Watcher</h1>
+      <span class="text-[10px] text-cyan-400 font-mono bg-cyan-950/50 px-1.5 py-0.5 rounded border border-cyan-800/50">v2.0</span>
+    </div>
+    
+    <nav class="flex items-center gap-1.5 flex-wrap">
+      <a href="/" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
+      <a href="/internal" class="bg-cyan-700/80 border-cyan-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
+      <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
+      <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
+      <a href="/map" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
+      <a href="/targets" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
+      <a href="/captures" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💾 Captures</a>
+            <a href="/alerts" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🚨 Alerts</a>
+      <a href="/services" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Services</a>
+      <a href="/clients" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">👥 Clients</a>
+      <a href="/docs" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📖 Doku</a>
+    </nav>
+
+    <div class="ml-auto flex items-center gap-3 flex-wrap">
+      <select id="range" class="bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600">
+      <option value="5m">Letzte 5 Minuten</option>
+      <option value="1h" selected>Letzte Stunde</option>
+      <option value="24h">Letzte 24 Stunden</option>
+      <option value="7d">Letzte 7 Tage</option>
+      <option value="30d">Letzte 30 Tage</option>
+      <option value="custom">Benutzerdefiniert</option>
+    </select>
+    <input type="datetime-local" id="custom-start" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Start">
+    <span id="custom-separator" class="hidden text-slate-400 text-sm">bis</span>
+    <input type="datetime-local" id="custom-end" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Ende">
+    
+    <button id="refresh" class="flex items-center bg-cyan-700/80 hover:bg-cyan-600 border border-cyan-600/50 text-white text-sm px-3 py-1 rounded backdrop-blur-sm transition-colors">
+      <svg class="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg> Aktualisieren
+    </button>
+
+    <div class="ml-auto flex items-center gap-3">
+      <span id="status" class="text-xs text-slate-400"></span>
+    </div>
+    </div>
+  </header>
+
+  <main class="flex-1 flex min-h-0 relative">
+    <div class="flex-1 relative">
+      <div id="cy"></div>
+    </div>
+  </main>
+
+<script>
+const cy = cytoscape({
+  container: document.getElementById('cy'),
+  style: [
+    {
+      selector: 'node',
+      style: {
+        'background-color': '#0891b2',
+        'label': 'data(label)',
+        'color': '#cbd5e1',
+        'font-size': 9,
+        'text-valign': 'bottom',
+        'text-margin-y': 4,
+        'width': 'data(size)',
+        'height': 'data(size)',
+        'border-width': 1,
+        'border-color': '#1e293b',
+      }
+    },
+    {
+      selector: 'edge',
+      style: {
+        'width': function(e) { return Math.max(1, Math.min(10, e.data('bytes') / 1000000)); },
+        'line-color': '#334155',
+        'curve-style': 'bezier',
+        'opacity': 0.6
+      }
+    }
+  ]
+});
+
+let cyTippy = null;
+cy.on('mouseover', 'node', function(e) {
+  const n = e.target;
+  const content = document.createElement('div');
+  content.className = 'text-xs p-1';
+  
+  let ipsHtml = '';
+  if (n.data('ips') && n.data('ips').length > 0) {
+    ipsHtml = '<div class="text-slate-400 text-[10px] mt-1">' + n.data('ips').join('<br>') + '</div>';
+  }
+  
+  content.innerHTML = `
+    <div class="font-bold text-sm mb-1 text-white">${n.data('label')}</div>
+    <div class="text-cyan-400 font-semibold mt-1">${humanBytes(n.data('bytes'))}</div>
+    ${ipsHtml}
+  `;
+  
+  cyTippy = tippy(document.createElement('div'), {
+    getReferenceClientRect: () => {
+      const bb = n.renderedBoundingBox();
+      return { width: bb.w, height: bb.h, top: bb.y1, bottom: bb.y2, left: bb.x1, right: bb.x2 };
+    },
+    content: content,
+    theme: 'translucent',
+    placement: 'top',
+    arrow: true,
+    animation: 'scale'
+  });
+  cyTippy.show();
+});
+
+cy.on('mouseout', 'node', function(e) {
+  if (cyTippy) { cyTippy.destroy(); cyTippy = null; }
+});
+
+function nodeSize(bytes, maxBytes) {
+  if (maxBytes === 0) return 20;
+  return 20 + (bytes / maxBytes) * 40;
+}
+
+async function loadData() {
+  const range = getTimeParams();
+  document.getElementById('status').textContent = "Lade...";
+  
+  try {
+    const res = await fetch(`/api/graph-internal?${range}`);
+    const data = await res.json();
+    
+    const maxNodeBytes = Math.max(0, ...data.nodes.map(n => n.data.bytes));
+    
+    const elements = [];
+    for (const n of data.nodes) {
+      elements.push({
+        data: { ...n.data, size: nodeSize(n.data.bytes, maxNodeBytes) }
+      });
+    }
+    for (const e of data.edges) {
+      elements.push({ data: e.data });
+    }
+
+    cy.elements().remove();
+    cy.add(elements);
+    cy.layout({
+      name: 'cose',
+      idealEdgeLength: 100,
+      nodeOverlap: 20,
+      refresh: 20,
+      fit: true,
+      padding: 30,
+      randomize: false,
+      componentSpacing: 100,
+      nodeRepulsion: 400000,
+      edgeElasticity: 100,
+      nestingFactor: 5,
+      gravity: 80,
+      numIter: 1000,
+      initialTemp: 200,
+      coolingFactor: 0.95,
+      minTemp: 1.0
+    }).run();
+    
+    document.getElementById('status').textContent = `${data.nodes.length} LAN Geräte`;
+
+  } catch(e) {
+    document.getElementById('status').textContent = "Fehler: " + e;
+  }
+}
+
+// Initial load
+loadData();
+document.getElementById('refresh').addEventListener('click', loadData);
+document.getElementById('range').addEventListener('change', loadData);
+</script>
+</body>
+</html>

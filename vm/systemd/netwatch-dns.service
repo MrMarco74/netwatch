@@ -1,0 +1,15 @@
+[Unit]
+Description=netwatch Passive DNS Sniffer
+After=network.target
+
+[Service]
+Type=simple
+User=root
+ExecStart=/opt/netwatch/venv/bin/python /opt/netwatch/importer/dns_sniffer.py
+Restart=always
+RestartSec=10
+Environment=NETWATCH_DB=/var/lib/netwatch/flows.db
+Environment=NETWATCH_INTERFACE=enx6c1ff76157a7
+
+[Install]
+WantedBy=multi-user.target

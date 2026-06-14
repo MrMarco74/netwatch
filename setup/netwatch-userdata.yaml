@@ -1,0 +1,22 @@
+#cloud-config
+# Cloud-init user-data for VM 107 "netwatch".
+# Lighter than the shared debian-13-template snippet (no Docker) — this VM
+# only needs base tooling for the native softflowd/nfdump/Python stack.
+#
+# NOTE: a custom `cicustom user=` snippet REPLACES Proxmox's auto-generated
+# user-data, which normally injects the `sshkeys` config field. So the SSH
+# key must be listed here explicitly too.
+ssh_authorized_keys:
+  - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIVamSrV86lOfg7ppvKUFx+O3sKxA90pOpBYu+QK+H9/ mrmarco@edward
+
+package_update: true
+package_upgrade: false
+packages:
+  - qemu-guest-agent
+  - python3-venv
+  - python3-pip
+  - sqlite3
+  - curl
+
+runcmd:
+  - systemctl enable --now qemu-guest-agent

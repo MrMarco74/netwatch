@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Watcher — PCAP Captures</title>
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/common.js"></script>
+<script src="/static/capture_modal.js"></script>
+</head>
+<body class="bg-slate-950 bg-gradient-to-br from-slate-950 via-[#0f172a] to-slate-900 text-slate-200 h-screen flex flex-col font-sans overflow-hidden">
+
+    <header class="flex flex-wrap items-center gap-4 px-4 py-3 border-b border-white/10 bg-slate-900/60 backdrop-blur-md shadow-lg z-10 sticky top-0">
+    <div class="flex items-center gap-3">
+      <h1 class="text-lg font-semibold text-white tracking-wide">Network Watcher</h1>
+    </div>
+    
+    <nav class="flex items-center gap-1.5 flex-wrap">
+      <a href="/" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
+      <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
+      <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
+      <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
+      <a href="/map" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
+      <a href="/targets" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
+      <a href="/captures" class="bg-cyan-700/80 border-cyan-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">💾 Captures</a>
+      <a href="/alerts" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🚨 Alerts</a>
+      <a href="/services" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Services</a>
+      <a href="/clients" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">👥 Clients</a>
+      <a href="/docs" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📖 Doku</a>
+    </nav>
+    </header>
+
+    <main class="flex-1 p-6 overflow-hidden flex flex-col md:flex-row gap-6">
+        
+        <!-- Left Column: List -->
+        <div class="md:w-1/3 flex flex-col h-full overflow-y-auto pr-2 space-y-4">
+            <div class="bg-slate-900 border border-slate-700 rounded-xl p-4 shadow-lg">
+                <h3 class="text-sm font-semibold text-slate-300 mb-3 uppercase tracking-wider">🌍 Schnellstart: Capture nach Land</h3>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="openCaptureModal('IR', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇮🇷 Iran</button>
+                    <button onclick="openCaptureModal('IQ', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇮🇶 Irak</button>
+                    <button onclick="openCaptureModal('IL', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇮🇱 Israel</button>
+                    <button onclick="openCaptureModal('PK', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇵🇰 Pakistan</button>
+                    <button onclick="openCaptureModal('RU', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇷🇺 Russland</button>
+                    <button onclick="openCaptureModal('BY', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇧🇾 Belarus</button>
+                    <button onclick="openCaptureModal('KP', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇰🇵 Nordkorea</button>
+                    <button onclick="openCaptureModal('UA', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇺🇦 Ukraine</button>
+                    <button onclick="openCaptureModal('CN', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇨🇳 China</button>
+                    <button onclick="openCaptureModal('SY', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇸🇾 Syrien</button>
+                    <button onclick="openCaptureModal('VE', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇻🇪 Venezuela</button>
+                    <button onclick="openCaptureModal('CU', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇨🇺 Kuba</button>
+                    <button onclick="openCaptureModal('AF', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇦🇫 Afghanistan</button>
+                    <button onclick="openCaptureModal('MM', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇲🇲 Myanmar</button>
+                    <button onclick="openCaptureModal('SD', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇸🇩 Sudan</button>
+                    <button onclick="openCaptureModal('LY', true)" class="bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white text-sm px-3 py-1.5 rounded transition-colors text-left">🇱🇾 Libyen</button>
+                </div>
+            </div>
+
+            <div class="flex justify-between items-center sticky top-0 bg-slate-950/80 backdrop-blur pb-2 z-10 border-b border-slate-800">
+                <h2 class="text-xl font-bold text-white flex items-center gap-2">
+                    <span class="text-red-500 animate-pulse">🔴</span> PCAPs
+                </h2>
+                <button onclick="loadCaptures()" class="text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5 rounded border border-slate-600 transition-colors">
+                    🔄 Refresh
+                </button>
+            </div>
+
+            <div id="captures-list" class="space-y-3">
+                <!-- Dynamically loaded -->
+            </div>
+            
+            <div id="no-captures" class="hidden text-center py-10 bg-slate-900/50 rounded-xl border border-slate-800">
+                <div class="text-3xl mb-2 opacity-50">📭</div>
+                <h3 class="text-md font-medium text-slate-300">Keine Captures</h3>
+            </div>
+        </div>
+
+        <!-- Right Column: Viewer -->
+        <div class="md:w-2/3 h-full flex flex-col bg-slate-900 border border-slate-700 rounded-xl shadow-lg overflow-hidden">
+            
+            <div class="bg-slate-800 px-4 py-3 border-b border-slate-700 flex justify-between items-center">
+                <h3 id="viewer-title" class="font-bold text-slate-200">Kein PCAP ausgewählt</h3>
+                <a id="viewer-download-btn" href="#" class="hidden text-xs bg-cyan-700 hover:bg-cyan-600 text-white px-3 py-1.5 rounded transition-colors">
+                    ⬇️ Download
+                </a>
+            </div>
+            
+            <div class="flex-1 overflow-y-auto bg-slate-950">
+                <table class="w-full text-xs text-left">
+                    <thead class="sticky top-0 bg-slate-900 text-slate-400 uppercase border-b border-slate-700">
+                        <tr>
+                            <th class="px-3 py-2 w-24">Time</th>
+                            <th class="px-3 py-2">Source</th>
+                            <th class="px-3 py-2">Destination</th>
+                            <th class="px-3 py-2 w-20">Proto</th>
+                            <th class="px-3 py-2 text-right w-20">Len</th>
+                        </tr>
+                    </thead>
+                    <tbody id="viewer-body">
+                        <tr><td colspan="5" class="px-4 py-20 text-center text-slate-500 text-sm">Wähle links ein PCAP aus, um die Pakete zu analysieren.</td></tr>
+                    </tbody>
+                </table>
+            </div>
+
+        </div>
+
+    </main>
+
+    <script>
+        let currentJobs = [];
+        
+        async function loadCaptures() {
+            try {
+                const res = await fetch('/api/capture/list');
+                const data = await res.json();
+                const list = document.getElementById('captures-list');
+                const noCaps = document.getElementById('no-captures');
+                
+                currentJobs = data.jobs || [];
+                
+                if (currentJobs.length === 0) {
+                    list.innerHTML = '';
+                    noCaps.classList.remove('hidden');
+                    return;
+                }
+                
+                noCaps.classList.add('hidden');
+                list.innerHTML = currentJobs.map(j => {
+                    const isRunning = j.status === 'capturing';
+                    const isError = j.status === 'error';
+                    const statusColor = isRunning ? 'text-green-400 bg-green-400/10 border-green-400/20' : 
+                                      (isError ? 'text-red-400 bg-red-400/10 border-red-400/20' : 'text-slate-300 bg-slate-700 border-slate-600');
+                                      
+                    return `
+                    <div class="bg-slate-900 border border-slate-700 rounded-lg p-3 shadow-md relative overflow-hidden group">
+                        ${isRunning ? '<div class="absolute top-0 left-0 w-full h-0.5 bg-gradient-to-r from-red-500 to-transparent"></div>' : ''}
+                        
+                        <div class="flex justify-between items-start mb-2">
+                            <h3 class="text-md font-bold text-slate-100 flex items-center gap-1.5 truncate">
+                                ${isRunning ? '<span class="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse"></span>' : '📄'} 
+                                ${j.target}
+                            </h3>
+                            <span class="text-[10px] px-1.5 py-0.5 rounded border ${statusColor}">
+                                ${j.status.toUpperCase()}
+                            </span>
+                        </div>
+                        
+                        <div class="text-xs text-slate-400 mb-3 flex gap-4">
+                            <span>Laufzeit: <span class="text-slate-300 font-mono">${j.elapsed}s</span></span>
+                            <span>Limit: <span class="text-cyan-400 font-mono">${j.duration === 0 ? 'Endlos' : j.duration + 's'}</span></span>
+                        </div>
+                        
+                        <div class="flex gap-1.5 mt-auto">
+                            ${isRunning ? `
+                                <button onclick="stopAndReload('${j.job_id}')" class="flex-1 bg-red-900/50 hover:bg-red-600 text-red-200 py-1 rounded text-xs border border-red-700">Stop</button>
+                            ` : `
+                                <button onclick="viewJobInPage('${j.job_id}')" class="flex-1 bg-blue-900/50 hover:bg-blue-600 text-blue-200 py-1 rounded text-xs border border-blue-700">Ansicht</button>
+                                <button onclick="deleteAndReload('${j.job_id}')" class="bg-slate-800 hover:bg-red-600 text-slate-300 px-2.5 py-1 rounded text-xs border border-slate-700" title="Löschen">🗑</button>
+                            `}
+                        </div>
+                    </div>
+                    `;
+                }).join('');
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        async function stopAndReload(jobId) {
+            await fetch(`/api/capture/stop/${jobId}`, { method: 'POST' });
+            loadCaptures();
+        }
+
+        async function deleteAndReload(jobId) {
+            if (confirm('Diesen Capture wirklich löschen?')) {
+                await fetch(`/api/capture/${jobId}`, { method: 'DELETE' });
+                loadCaptures();
+                document.getElementById('viewer-body').innerHTML = '<tr><td colspan="5" class="px-4 py-20 text-center text-slate-500 text-sm">Wähle links ein PCAP aus, um die Pakete zu analysieren.</td></tr>';
+                document.getElementById('viewer-title').textContent = 'Kein PCAP ausgewählt';
+                document.getElementById('viewer-download-btn').classList.add('hidden');
+            }
+        }
+
+        async function viewJobInPage(jobId) {
+            const tbody = document.getElementById('viewer-body');
+            const title = document.getElementById('viewer-title');
+            const dlBtn = document.getElementById('viewer-download-btn');
+            
+            tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-10 text-center text-slate-400"><div class="w-8 h-8 border-2 border-slate-700 border-t-cyan-500 rounded-full animate-spin mx-auto mb-2"></div>Lade Pakete...</td></tr>';
+            
+            const job = currentJobs.find(j => j.job_id === jobId);
+            title.textContent = job ? `Viewer: ${job.target}` : 'Viewer';
+            
+            dlBtn.href = `/api/capture/download/${jobId}`;
+            dlBtn.classList.remove('hidden');
+            
+            try {
+                const res = await fetch(`/api/capture/view/${jobId}`);
+                const data = await res.json();
+                
+                if (!data.packets || data.packets.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="px-4 py-10 text-center text-slate-500">Keine Pakete gefunden.</td></tr>';
+                    return;
+                }
+                
+                tbody.innerHTML = data.packets.map(p => {
+                    let ts = new Date(p.time * 1000).toISOString().substr(11, 12);
+                    return `<tr class="border-b border-slate-800/50 hover:bg-slate-800">
+                        <td class="px-3 py-1.5 font-mono text-slate-400">${ts}</td>
+                        <td class="px-3 py-1.5 font-mono text-emerald-400">${p.src}</td>
+                        <td class="px-3 py-1.5 font-mono text-cyan-400">${p.dst}</td>
+                        <td class="px-3 py-1.5 text-slate-300 font-semibold">${p.proto}</td>
+                        <td class="px-3 py-1.5 font-mono text-right text-slate-400">${p.length}</td>
+                    </tr>`;
+                }).join('');
+            } catch (err) {
+                console.error(err);
+                tbody.innerHTML = `<tr><td colspan="5" class="px-4 py-10 text-center text-red-400">Fehler beim Laden: ${err.message}</td></tr>`;
+            }
+        }
+
+        // Init
+        loadCaptures();
+        setInterval(loadCaptures, 5000); // Auto-refresh list
+    </script>
+</body>
+</html>

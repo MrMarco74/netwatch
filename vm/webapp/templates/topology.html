@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Watcher — FritzBox-Topologie</title>
+<link rel="stylesheet" href="/static/vendor/tippy-scale.css" />
+<link rel="stylesheet" href="/static/vendor/tippy-translucent.css" />
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/vendor/cytoscape.min.js"></script>
+<script src="/static/vendor/popper.min.js"></script>
+<script src="/static/vendor/tippy.min.js"></script>
+<script src="/static/common.js"></script>
+<style>
+  #cy { width: 100%; height: 100%; background: transparent; }
+  .tippy-box[data-theme~='translucent'] {
+    background-color: rgba(15, 23, 42, 0.85);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #e2e8f0;
+    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.5);
+  }
+  .tippy-arrow { color: rgba(15, 23, 42, 0.85); }
+</style>
+</head>
+<body class="bg-slate-950 bg-gradient-to-br from-slate-950 via-[#0f172a] to-cyan-950/30 text-slate-200 h-screen flex flex-col font-sans">
+
+    <header class="flex flex-wrap items-center gap-4 px-4 py-3 border-b border-white/10 bg-slate-900/60 backdrop-blur-md shadow-lg z-10 sticky top-0">
+    <div class="flex items-center gap-3">
+      <h1 class="text-lg font-semibold text-white tracking-wide">Network Watcher</h1>
+      <span class="text-[10px] text-cyan-400 font-mono bg-cyan-950/50 px-1.5 py-0.5 rounded border border-cyan-800/50">v2.0</span>
+    </div>
+    
+    <nav class="flex items-center gap-1.5 flex-wrap">
+      <a href="/" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
+      <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
+      <a href="/topology" class="bg-cyan-700/80 border-cyan-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
+      <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
+      <a href="/map" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
+      <a href="/targets" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
+      <a href="/captures" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💾 Captures</a>
+            <a href="/alerts" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🚨 Alerts</a>
+      <a href="/services" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Services</a>
+      <a href="/clients" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">👥 Clients</a>
+      <a href="/docs" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📖 Doku</a>
+    </nav>
+
+    <div class="ml-auto flex items-center gap-3 flex-wrap">
+      <select id="range" class="bg-slate-800/80 text-slate-100 rounded px-2 py-1 text-sm border border-white/10 focus:outline-none focus:border-cyan-500">
+      <option value="5m">Letzte 5 Minuten</option>
+      <option value="1h" selected>Letzte Stunde</option>
+      <option value="24h">Letzte 24 Stunden</option>
+      <option value="7d">Letzte 7 Tage</option>
+      <option value="30d">Letzte 30 Tage</option>
+      <option value="custom">Benutzerdefiniert</option>
+    </select>
+    <input type="datetime-local" id="custom-start" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Start">
+    <span id="custom-separator" class="hidden text-slate-400 text-sm">bis</span>
+    <input type="datetime-local" id="custom-end" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Ende">
+    <button id="refresh" class="flex items-center bg-cyan-700/80 hover:bg-cyan-600 border border-cyan-600/50 text-white text-sm px-3 py-1 rounded backdrop-blur-sm transition-colors">
+      <svg class="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg> Aktualisieren
+    </button>
+
+    <div class="ml-auto flex items-center gap-3">
+      <span class="flex items-center gap-1.5 text-xs text-emerald-400 bg-emerald-900/30 px-2 py-1 rounded border border-emerald-500/20">
+        <span class="relative flex h-2 w-2">
+          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span class="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+        </span>
+        Live (30s)
+      </span>
+      <span id="status" class="text-xs text-slate-400"></span>
+    </div>
+    </div>
+  </header>
+
+  <main class="flex-1 flex min-h-0 relative z-0">
+    <div id="cy" class="flex-1 min-h-[300px]"></div>
+  </main>
+
+<script>
+// Generate SVG Data URI. The icon path is shrunk to the center 50% of the
+// viewBox so it renders centered in the node when used as a full-size
+// (100%/100%, contain) background image.
+function svgIcon(path) {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="white"><g transform="translate(6 6) scale(0.5)"><path d="${path}"/></g></svg>`;
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg);
+}
+
+const iconPaths = {
+  server: 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5zm0 10a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4z',
+  mobile: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm5 16a1 1 0 1 0 0 2 1 1 0 0 0 0-2z',
+  laptop: 'M4 18h16v-2H4v2zm2-4h12V6H6v8z',
+  tv: 'M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V7zm2 0v10h16V7H4z',
+  desktop: 'M4 6h16M4 12h16M4 18h16' // simplified fallback
+};
+
+function getIconForHostname(hostname) {
+  const h = hostname.toLowerCase();
+  if (h.includes('fritz') || h.includes('gateway') || h.includes('router') || h.includes('nas') || h.includes('server')) return svgIcon(iconPaths.server);
+  if (h.includes('iphone') || h.includes('phone') || h.includes('mobile')) return svgIcon(iconPaths.mobile);
+  if (h.includes('macbook') || h.includes('laptop') || h.includes('thinkpad') || h.includes('ipad')) return svgIcon(iconPaths.laptop);
+  if (h.includes('tv') || h.includes('chromecast') || h.includes('apple-tv') || h.includes('panasonic')) return svgIcon(iconPaths.tv);
+  return svgIcon(iconPaths.desktop);
+}
+
+// Group devices by type into labeled compound boxes
+const deviceGroups = {
+  'group-server': '🖥️ Server & Infrastruktur',
+  'group-mobile': '📱 Mobile Geräte',
+  'group-iot': '📺 Smart Home & Media',
+  'group-other': '💻 Sonstige Geräte',
+};
+
+function getGroupForHostname(hostname) {
+  const h = hostname.toLowerCase();
+  if (h.includes('fritz') || h.includes('gateway') || h.includes('router') || h.includes('nas') || h.includes('server')) return 'group-server';
+  if (h.includes('iphone') || h.includes('phone') || h.includes('mobile') || h.includes('macbook') || h.includes('laptop') || h.includes('thinkpad') || h.includes('ipad')) return 'group-mobile';
+  if (h.includes('tv') || h.includes('chromecast') || h.includes('apple-tv') || h.includes('panasonic')) return 'group-iot';
+  return 'group-other';
+}
+
+// Devices with a user-assigned category (see /clients) are grouped by that
+// category instead of the hostname-based heuristic above.
+function getGroupInfo(nodeData) {
+  if (nodeData.category_id) {
+    return {
+      id: `cat-${nodeData.category_id}`,
+      label: `🏷️ ${nodeData.category_name}`,
+      color: nodeData.category_color || '#475569'
+    };
+  }
+  const groupId = getGroupForHostname(nodeData.label);
+  return { id: groupId, label: deviceGroups[groupId], color: '#475569' };
+}
+
+// Map traffic ratio (0 to 1) to a color gradient (cool cyan to hot red)
+function getHeatmapColor(ratio) {
+  if (ratio < 0.1) return '#0891b2'; // Cyan
+  if (ratio < 0.3) return '#3b82f6'; // Blue
+  if (ratio < 0.6) return '#8b5cf6'; // Purple
+  if (ratio < 0.8) return '#f59e0b'; // Amber
+  return '#ef4444'; // Red
+}
+
+const cy = cytoscape({
+  container: document.getElementById('cy'),
+  userZoomingEnabled: true,
+  userPanningEnabled: true,
+  boxSelectionEnabled: false,
+  style: [
+    {
+      selector: 'node',
+      style: {
+        'background-color': 'data(color)',
+        'label': 'data(label)',
+        'color': '#cbd5e1',
+        'font-family': 'Inter, sans-serif',
+        'font-size': 10,
+        'font-weight': 500,
+        'text-valign': 'bottom',
+        'text-margin-y': 6,
+        'width': 'data(size)',
+        'height': 'data(size)',
+        'border-width': 2,
+        'border-color': 'data(borderColor)',
+        'shadow-blur': 'data(shadowBlur)',
+        'shadow-color': 'data(color)',
+        'shadow-opacity': 'data(shadowOpacity)'
+      }
+    },
+    // Node icons using SVG background
+    {
+      selector: 'node',
+      style: {
+        'background-image': 'data(icon)',
+        'background-fit': 'contain',
+        'background-clip': 'none',
+        'background-width': '100%',
+        'background-height': '100%'
+      }
+    },
+    {
+      selector: 'node.gateway',
+      style: {
+        'font-size': 14,
+        'font-weight': 'bold',
+        'color': '#fde68a',
+        'text-margin-y': 8,
+      }
+    },
+    // Group boxes (compound nodes) for device categories
+    {
+      selector: 'node.group',
+      style: {
+        'shape': 'roundrectangle',
+        'width': 'auto',
+        'height': 'auto',
+        'background-color': '#1e293b',
+        'background-opacity': 0.35,
+        'background-image': 'none',
+        'border-width': 1,
+        'border-style': 'dashed',
+        'border-color': 'data(borderColor)',
+        'label': 'data(label)',
+        'text-valign': 'top',
+        'text-halign': 'center',
+        'text-margin-y': -6,
+        'font-size': 11,
+        'font-weight': 600,
+        'color': 'data(textColor)',
+        'padding': '24px',
+        'shadow-opacity': 0
+      }
+    },
+    {
+      selector: 'edge',
+      style: {
+        'width': 'data(width)',
+        'line-color': 'data(color)',
+        'curve-style': 'taxi',
+        'taxi-direction': 'downward',
+        'taxi-turn': 'data(turnPct)',
+        'taxi-turn-min': '20px',
+        'line-style': 'dashed',
+        'line-dash-pattern': [8, 4],
+        'line-dash-offset': 0,
+        'line-opacity': 0.75,
+        'shadow-blur': 'data(shadowBlur)',
+        'shadow-color': 'data(color)',
+        'shadow-opacity': 'data(shadowOpacity)',
+        'label': 'data(label)',
+        'font-size': 10,
+        'font-family': 'Inter, sans-serif',
+        'color': '#e2e8f0',
+        'text-background-color': '#1e293b',
+        'text-background-opacity': 0.95,
+        'text-background-shape': 'roundrectangle',
+        'text-background-padding': '5px',
+        'text-border-width': 1,
+        'text-border-color': 'rgba(255,255,255,0.15)',
+        'text-border-opacity': 1
+      }
+    },
+    {
+      selector: 'node.dimmed',
+      style: {
+        'opacity': 0.15,
+        'shadow-opacity': 0
+      }
+    },
+    {
+      selector: 'edge.dimmed',
+      style: {
+        'opacity': 0.1,
+        'shadow-opacity': 0,
+        'text-opacity': 0.1
+      }
+    }
+  ],
+});
+
+// Animated "flowing" traffic dashes on edges
+let dashOffset = 0;
+function animateEdgeFlow() {
+  dashOffset -= 0.5;
+  cy.edges().style('line-dash-offset', dashOffset);
+  requestAnimationFrame(animateEdgeFlow);
+}
+requestAnimationFrame(animateEdgeFlow);
+
+// Interactive Focus
+cy.on('tap', function(event) {
+  var target = event.target;
+  if (target === cy) {
+    cy.elements().removeClass('dimmed');
+  } else if (target.isNode()) {
+    cy.elements().addClass('dimmed');
+    target.removeClass('dimmed');
+    target.connectedEdges().removeClass('dimmed');
+    target.connectedEdges().connectedNodes().removeClass('dimmed');
+    if (target.isParent()) {
+      target.children().removeClass('dimmed');
+      target.children().connectedEdges().removeClass('dimmed');
+      target.children().connectedEdges().connectedNodes().removeClass('dimmed');
+    }
+    const parent = target.parent();
+    if (parent.nonempty()) {
+      parent.removeClass('dimmed');
+      parent.connectedEdges().removeClass('dimmed');
+      parent.connectedEdges().connectedNodes().removeClass('dimmed');
+    }
+  }
+});
+
+// Tippy Tooltips
+let tippies = [];
+function makeTippy(ele, html) {
+  const ref = ele.popperRef();
+  const dummyDomEle = document.createElement('div');
+  const tip = tippy(dummyDomEle, {
+    getReferenceClientRect: ref.getBoundingClientRect,
+    trigger: 'manual',
+    content: html,
+    allowHTML: true,
+    theme: 'translucent',
+    animation: 'scale',
+    placement: 'top',
+    appendTo: document.body,
+    interactive: false
+  });
+  return tip;
+}
+
+cy.on('mouseover', 'node, edge', function(evt) {
+  const ele = evt.target;
+  if (ele.hasClass('dimmed')) return;
+  
+  let content = '';
+  if (ele.isNode()) {
+    const d = ele.data();
+    const rates = d.gateway ? '' : `<div class="text-sm grid grid-cols-2 gap-x-4 gap-y-1 mt-1">
+                 <span class="text-slate-400">&darr; Download:</span> <span class="text-white text-right">${humanBitrate(d.down_kbps)} (${humanBytes(d.down_bytes)})</span>
+                 <span class="text-slate-400">&uarr; Upload:</span> <span class="text-white text-right">${humanBitrate(d.up_kbps)} (${humanBytes(d.up_bytes)})</span>
+               </div>`;
+    content = `<div class="font-bold mb-1">${escapeHtml(d.label)}</div>
+               <div class="text-sm">Traffic: <span class="text-white">${humanBytes(d.bytes)}</span></div>${rates}`;
+  } else {
+    const d = ele.data();
+    const groupNode = cy.getElementById(d.target);
+    const groupLabel = groupNode.nonempty() ? groupNode.data('label') : d.target;
+    content = `<div class="font-bold mb-1 border-b border-white/10 pb-1">${escapeHtml(groupLabel)}</div>
+               <div class="text-sm grid grid-cols-2 gap-x-4 gap-y-1 mt-1">
+                 <span class="text-slate-400">Traffic:</span> <span class="text-white text-right">${humanBytes(d.bytes)}</span>
+                 <span class="text-slate-400">&darr; Download:</span> <span class="text-white text-right">${humanBitrate(d.down_kbps)}</span>
+                 <span class="text-slate-400">&uarr; Upload:</span> <span class="text-white text-right">${humanBitrate(d.up_kbps)}</span>
+               </div>`;
+  }
+  
+  const tip = makeTippy(ele, content);
+  tip.show();
+  ele.scratch('tippy', tip);
+});
+
+cy.on('mouseout', 'node, edge', function(evt) {
+  const ele = evt.target;
+  const tip = ele.scratch('tippy');
+  if (tip) {
+    tip.hide();
+    tip.destroy();
+    ele.scratch('tippy', null);
+  }
+});
+
+async function loadTopology(range) {
+  const res = await fetch(`/api/topology?${range}`);
+  const data = await res.json();
+
+  const maxNodeBytes = Math.max(1, ...data.nodes.filter(n => !n.data.gateway).map(n => n.data.bytes));
+  const gatewayId = data.nodes.find(n => n.data.gateway).data.id;
+
+  // Group devices by category, aggregating traffic per group so each
+  // category box gets a single connection point to the gateway instead of
+  // one line per device.
+  const groupOrder = [];
+  const groupMembersData = new Map();
+  const groupTraffic = new Map();
+  const groupMeta = new Map();
+  for (const n of data.nodes) {
+    if (n.data.gateway) continue;
+    const info = getGroupInfo(n.data);
+    const groupId = info.id;
+    if (!groupMembersData.has(groupId)) {
+      groupOrder.push(groupId);
+      groupMembersData.set(groupId, []);
+      groupTraffic.set(groupId, { bytes: 0, down_kbps: 0, up_kbps: 0 });
+      groupMeta.set(groupId, { label: info.label, color: info.color });
+    }
+    groupMembersData.get(groupId).push(n);
+    const agg = groupTraffic.get(groupId);
+    agg.bytes += n.data.bytes || 0;
+    agg.down_kbps += n.data.down_kbps || 0;
+    agg.up_kbps += n.data.up_kbps || 0;
+  }
+  // User-defined categories (see /clients) are shown first, sorted
+  // alphabetically; the hostname-heuristic fallback groups follow in their
+  // fixed legend order.
+  groupOrder.sort((a, b) => {
+    const ia = Object.keys(deviceGroups).indexOf(a);
+    const ib = Object.keys(deviceGroups).indexOf(b);
+    if (ia === -1 && ib === -1) return groupMeta.get(a).label.localeCompare(groupMeta.get(b).label);
+    if (ia === -1) return -1;
+    if (ib === -1) return 1;
+    return ia - ib;
+  });
+  for (const members of groupMembersData.values()) {
+    members.sort((a, b) => a.data.label.localeCompare(b.data.label));
+  }
+  const maxGroupBytes = Math.max(1, ...Array.from(groupTraffic.values()).map(g => g.bytes));
+
+  // Arrange group boxes in a grid below the gateway: narrow columns with
+  // devices stacked vertically, spread across multiple box-rows. A clear
+  // vertical "spine" below the gateway stays free of boxes so edges can
+  // drop straight down and jog sideways into their own box at the end,
+  // without crossing through unrelated boxes.
+  const cols = groupOrder.length <= 2 ? groupOrder.length : (groupOrder.length === 4 ? 2 : 3);
+
+  // Devices within a group box are arranged in a grid (up to
+  // `devicesPerRow` side by side, then wrapping to a new row) instead of one
+  // long vertical list, so large groups stay roughly square instead of
+  // turning into skyscrapers.
+  const devicesPerRow = 5;
+  const deviceRowH = 80;
+  const deviceColW = 90;
+  const boxPaddingY = 50;
+  const colGapX = devicesPerRow * deviceColW + 60;
+  const rowGapY = 110;
+  const firstRowY = 180;
+
+  // Column x-positions alternate left/right of the gateway's vertical
+  // "spine" (x=0), expanding outward, so the spine itself is always clear
+  // of boxes regardless of how many columns are used.
+  const colCenterX = Array.from({ length: cols }, (_, c) => {
+    const side = c % 2 === 0 ? 1 : -1;
+    const rank = Math.floor(c / 2) + 1;
+    return side * rank * colGapX;
+  });
+
+  const rowHeights = [];
+  const groupRowCol = new Map();
+  groupOrder.forEach((groupId, i) => {
+    const row = Math.floor(i / cols);
+    const col = i % cols;
+    groupRowCol.set(groupId, { row, col });
+    const memberCount = groupMembersData.get(groupId).length;
+    const memberCols = Math.min(devicesPerRow, memberCount);
+    const memberRows = Math.ceil(memberCount / memberCols);
+    const h = memberRows * deviceRowH + boxPaddingY;
+    rowHeights[row] = Math.max(rowHeights[row] || 0, h);
+  });
+
+  const rowTops = [];
+  let acc = firstRowY;
+  for (let r = 0; r < rowHeights.length; r++) {
+    rowTops[r] = acc;
+    acc += rowHeights[r] + rowGapY;
+  }
+
+  const elements = [];
+
+  for (const n of data.nodes) {
+    const isGateway = n.data.gateway;
+    const ratio = isGateway ? 1 : n.data.bytes / maxNodeBytes;
+    const color = isGateway ? '#f59e0b' : getHeatmapColor(ratio);
+    const size = isGateway ? 60 : nodeSize(n.data.bytes, maxNodeBytes);
+    const shadowOpacity = ratio > 0.4 ? 0.7 * ratio : 0;
+    const groupId = isGateway ? null : getGroupInfo(n.data).id;
+
+    elements.push({
+      data: {
+        ...n.data,
+        size: size,
+        color: color,
+        borderColor: isGateway ? '#b45309' : '#1e293b',
+        shadowBlur: 20 * ratio,
+        shadowOpacity: shadowOpacity,
+        icon: isGateway ? svgIcon(iconPaths.server) : getIconForHostname(n.data.label),
+        parent: groupId || undefined
+      },
+      classes: isGateway ? 'gateway' : 'device',
+    });
+  }
+
+  for (const groupId of groupOrder) {
+    const meta = groupMeta.get(groupId);
+    elements.unshift({
+      data: { id: groupId, label: meta.label, borderColor: meta.color, textColor: meta.color },
+      classes: 'group'
+    });
+  }
+
+  // One aggregated edge per category, with a turn point placed in the gap
+  // between box-rows so it never crosses through another row's boxes. Edges
+  // within the same row get a slightly different turn point per column so
+  // their labels don't all stack on top of each other near the gateway.
+  for (const groupId of groupOrder) {
+    const agg = groupTraffic.get(groupId);
+    const ratio = agg.bytes / maxGroupBytes;
+    const { row, col } = groupRowCol.get(groupId);
+    const targetCenterY = rowTops[row] + rowHeights[row] / 2;
+    let turnY;
+    if (row === 0) {
+      turnY = targetCenterY * (0.4 + col * 0.15);
+    } else {
+      turnY = rowTops[row] - rowGapY / 2;
+    }
+    const turnPct = Math.min(85, Math.max(10, turnY / targetCenterY * 100)) + '%';
+
+    elements.push({
+      data: {
+        id: `gw-${groupId}`,
+        source: gatewayId,
+        target: groupId,
+        bytes: agg.bytes,
+        down_kbps: agg.down_kbps,
+        up_kbps: agg.up_kbps,
+        width: 1.5 + Math.sqrt(ratio) * 10,
+        color: getHeatmapColor(ratio),
+        shadowBlur: 15 * ratio,
+        shadowOpacity: ratio > 0.4 ? 0.6 * ratio : 0,
+        turnPct: turnPct,
+        label: `↓ ${humanBitrate(agg.down_kbps)}  ↑ ${humanBitrate(agg.up_kbps)}`
+      }
+    });
+  }
+
+  cy.elements().remove();
+  cy.add(elements);
+
+  const gw = cy.getElementById(gatewayId);
+  gw.position({ x: 0, y: 0 });
+
+  for (const groupId of groupOrder) {
+    const { row, col } = groupRowCol.get(groupId);
+    const x = colCenterX[col];
+    const top = rowTops[row];
+    const members = groupMembersData.get(groupId);
+    const memberCols = Math.min(devicesPerRow, members.length);
+    members.forEach((n, i) => {
+      const mcol = i % memberCols;
+      const mrow = Math.floor(i / memberCols);
+      const px = x + (mcol - (memberCols - 1) / 2) * deviceColW;
+      const py = top + mrow * deviceRowH + deviceRowH / 2;
+      cy.getElementById(n.data.id).position({ x: px, y: py });
+    });
+  }
+
+  cy.fit(undefined, 40);
+}
+
+async function loadStats() {
+  const res = await fetch('/api/stats');
+  const s = await res.json();
+  const status = document.getElementById('status');
+  if (s.last_import) {
+    const d = new Date(s.last_import * 1000);
+    status.textContent = `${s.flow_count.toLocaleString()} Flows · letzter Import: ${d.toLocaleTimeString('de-DE')}`;
+  } else {
+    status.textContent = 'Noch keine Daten importiert';
+  }
+}
+
+async function refresh() {
+  const range = getTimeParams();
+  await Promise.all([loadTopology(range), loadStats()]);
+}
+
+document.getElementById('refresh').addEventListener('click', refresh);
+document.getElementById('range').addEventListener('change', refresh);
+window.addEventListener('resize', () => cy.resize());
+
+// Auto-Refresh
+setInterval(refresh, 30000);
+
+refresh();
+</script>
+</body>
+</html>

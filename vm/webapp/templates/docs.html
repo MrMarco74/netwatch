@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Watcher — Dokumentation</title>
+<link rel="stylesheet" href="/static/vendor/tippy-scale.css" />
+<link rel="stylesheet" href="/static/vendor/tippy-translucent.css" />
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/common.js"></script>
+<style>
+  body { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
+  /* Scrollbar Styling for Glassmorphism */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.2); }
+</style>
+</head>
+<body class="bg-slate-950 bg-gradient-to-br from-slate-950 via-[#0f172a] to-cyan-950/30 text-slate-200 h-screen flex flex-col font-sans">
+
+    <header class="flex flex-wrap items-center gap-4 px-4 py-3 border-b border-white/10 bg-slate-900/60 backdrop-blur-md shadow-lg z-10 sticky top-0">
+    <div class="flex items-center gap-3">
+      <h1 class="text-lg font-semibold text-white tracking-wide">Network Watcher</h1>
+      <span class="text-[10px] text-cyan-400 font-mono bg-cyan-950/50 px-1.5 py-0.5 rounded border border-cyan-800/50">v2.0</span>
+    </div>
+    
+    <nav class="flex items-center gap-1.5 flex-wrap">
+      <a href="/" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
+      <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
+      <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
+      <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
+      <a href="/map" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
+      <a href="/targets" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
+      <a href="/captures" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💾 Captures</a>
+            <a href="/alerts" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🚨 Alerts</a>
+      <a href="/services" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Services</a>
+      <a href="/clients" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">👥 Clients</a>
+      <a href="/docs" class="bg-cyan-700/80 border-cyan-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">📖 Doku</a>
+    </nav>
+
+    <div class="ml-auto flex items-center gap-3 flex-wrap">
+      
+    </div>
+  </header>
+
+  <main class="flex-1 overflow-y-auto p-6 md:p-12 z-0 relative">
+    <div class="max-w-4xl mx-auto bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl p-8 shadow-2xl">
+      <h1 class="text-3xl font-bold text-white mb-6 border-b border-white/10 pb-4">📖 System-Dokumentation</h1>
+
+      <div class="space-y-8 text-sm leading-relaxed text-slate-300">
+        
+        <section>
+          <h2 class="text-xl font-semibold text-cyan-400 mb-3 flex items-center"><span class="text-2xl mr-2">🎯</span> 1. Das Konzept</h2>
+          <p class="mb-3">
+            Der <strong>Network Watcher</strong> ist ein lokales, passives Netzwerk-Analyse-Tool für dein Heimnetzwerk. 
+            Es lauscht direkt an einem Mirror-Port (Spiegelport) des Switches, an dem deine FritzBox angeschlossen ist.
+          </p>
+          <p>
+            Anstatt den gesamten Datenverkehr (Payloads/Inhalte) aufzuzeichnen, extrahiert das System ausschließlich <strong>Metadaten</strong> (NetFlows). 
+            Das bedeutet, das System weiß <em>wer</em> mit <em>wem</em> über welchen <em>Port</em> spricht und <em>wie viele Daten</em> fließen, liest aber keine Passwörter oder Nachrichteninhalte mit. Das schont massiv Speicherplatz und Hardware-Ressourcen.
+          </p>
+        </section>
+
+        <section>
+          <h2 class="text-xl font-semibold text-cyan-400 mb-3 flex items-center"><span class="text-2xl mr-2">🧩</span> 2. Die Architektur (Backend)</h2>
+          <div class="grid md:grid-cols-2 gap-4">
+            <div class="bg-slate-800/50 p-4 rounded border border-slate-700">
+              <h3 class="font-bold text-white text-base mb-1">softflowd & nfcapd</h3>
+              <p>Der Kernel-Service <code>softflowd</code> lauscht am Interface und wandelt die Rohpakete in NetFlow-Protokolle um. <code>nfcapd</code> sammelt diese kontinuierlich und schreibt sie alle 5 Minuten in Cache-Dateien auf die Platte.</p>
+            </div>
+            <div class="bg-slate-800/50 p-4 rounded border border-slate-700">
+              <h3 class="font-bold text-white text-base mb-1">import_flows.py</h3>
+              <p>Der Herzschlag des Systems. Läuft alle 5 Minuten, parst die nfcapd-Dateien, löst IPs via <code>getent</code>, MAC-Adressen und <code>GeoIP</code> auf und schreibt die aggregierten Flüsse in die hochperformante SQLite Datenbank (<code>flows.db</code>).</p>
+            </div>
+            <div class="bg-slate-800/50 p-4 rounded border border-slate-700">
+              <h3 class="font-bold text-white text-base mb-1">dns_sniffer.py</h3>
+              <p>Ein Echtzeit-Hintergrunddienst (scapy), der UDP Port 53 Verkehr analysiert. Er lernt vollautomatisch, welche Domain (z.B. <code>youtube.com</code>) hinter welcher IP-Adresse (z.B. <code>142.250.x.x</code>) steckt und speichert dieses Mapping in der Datenbank.</p>
+            </div>
+            <div class="bg-slate-800/50 p-4 rounded border border-slate-700">
+              <h3 class="font-bold text-white text-base mb-1">update_threat_intel.py</h3>
+              <p>Holt täglich die neuesten Firehol Cyber-Security Blacklists. Erkennt der Importer Verbindungen zu IP-Adressen aus dieser Datenbank, wird die Verbindung als <strong>Threat (Bedrohung)</strong> markiert.</p>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2 class="text-xl font-semibold text-cyan-400 mb-3 flex items-center"><span class="text-2xl mr-2">📊</span> 3. Dashboard & Graphen (Frontend)</h2>
+          
+          <h3 class="font-bold text-white mb-1 mt-4">A) Der Netzwerk-Graph (Hauptansicht)</h3>
+          <p class="mb-2">Hier siehst du den gesamten Traffic als "Concentric Layout".</p>
+          <ul class="list-disc pl-5 space-y-1 mb-4">
+            <li><strong>Der innere Ring (Cyan):</strong> Das ist deine Heim-Infrastruktur (LAN-Geräte). Sie sind blau eingefärbt.</li>
+            <li><strong>Der äußere Ring (Grau):</strong> Das sind die Server im Internet (WAN). Wenn du mit der Maus über sie fährst, siehst du die Flagge ihres Landes (dank GeoIP-Datenbank).</li>
+            <li><strong>Rote Knoten:</strong> Verbindungen zu als gefährlich eingestuften Servern (Botnets, Scanner).</li>
+          </ul>
+
+          <h3 class="font-bold text-white mb-1">B) FritzBox-Topologie</h3>
+          <p class="mb-2">Zeigt eine sternförmige Ansicht, bei der die FritzBox (das Gateway) im Zentrum sitzt.</p>
+          <ul class="list-disc pl-5 space-y-1">
+            <li>Geräte, die massiv Bandbreite konsumieren, ziehen sich an die FritzBox heran und erhalten einen starken <strong>Glow-Effekt</strong> (Rot = Heavy Traffic, Cyan = Idle).</li>
+            <li><strong>Icons:</strong> Basierend auf dem Hostnamen des Gerätes ordnet das Tool automatisch passende SVG-Icons (Handy, Laptop, TV, Server) zu.</li>
+          </ul>
+          
+          <div class="bg-blue-950/40 border border-blue-800 rounded p-4 mt-6">
+            <h4 class="font-bold text-blue-300 mb-2">💡 Interaktions-Tipps</h4>
+            <p class="text-blue-200">
+              Klicke auf irgendeinen Knotenpunkt im Graph, um in den <strong>Fokus-Modus</strong> zu wechseln. Alles Unwichtige wird verdunkelt, und du siehst exakt, mit wem dieses Gerät spricht. Fahre über die Verbindungen, um genaue Protokoll- und Port-Statistiken in einem Tooltip zu lesen. Klicke ins Leere, um den Fokus wieder aufzuheben.
+            </p>
+          </div>
+        </section>
+
+        <section>
+          <h2 class="text-xl font-semibold text-cyan-400 mb-3 flex items-center"><span class="text-2xl mr-2">🔒</span> 4. Privacy First & Datenhaltung</h2>
+          <p class="mb-3">Dieses Dashboard arbeitet zu <strong>100% lokal ("Air-Gapped" tauglich)</strong>.</p>
+          <ul class="list-disc pl-5 space-y-2">
+            <li><strong>Keine externen CDNs:</strong> Sämtliche JavaScript-Bibliotheken (Tailwind, Cytoscape, Chart.js) und CSS-Dateien liegen direkt in der VM im Ordner <code>/static/vendor/</code>. Dein Browser baut beim Aufrufen der Seite keine Verbindung zum Internet auf.</li>
+            <li><strong>Lokale GeoIP-Datenbank:</strong> Die Zuordnung von IPs zu Ländern passiert über die lokale <code>GeoLite2-Country.mmdb</code>. Keine IP-Adressen verlassen dein Netzwerk für einen API-Aufruf.</li>
+            <li><strong>Auto-Cleanup:</strong> Der Importer-Dienst löscht Daten automatisch nach Ablauf der in <code>NETWATCH_RETENTION_DAYS</code> (Standard: 30 Tage) festgelegten Frist aus der SQLite-Datenbank.</li>
+          </ul>
+        </section>
+
+        <section>
+          <h2 class="text-xl font-semibold text-cyan-400 mb-3 flex items-center"><span class="text-2xl mr-2">🤖</span> 5. Anomalie-Analyse (KI)</h2>
+          <p>
+            Über den Button "Anomalie-Analyse" schickt der Network Watcher eine kompakte JSON-Zusammenfassung der Metadaten an dein lokales Ollama-Interface (z.B. <code>worker.lan.example:11435</code> mit dem Modell <code>qwen2.5:14b</code>).
+            Die lokale KI sucht nach Mustern wie C2-Beaconing, untypischen Server-Ports bei Endgeräten oder unnatürlich hohen Datenvolumen zu bestimmten Cloud-Zielen und liefert eine Erklärung direkt ins Dashboard.
+          </p>
+        </section>
+
+      </div>
+    </div>
+  </main>
+
+</body>
+</html>

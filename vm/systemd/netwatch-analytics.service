@@ -1,0 +1,10 @@
+[Unit]
+Description=Netwatch Background Analytics (Port Scans, Auto-Discovery)
+
+[Service]
+Type=oneshot
+User=netwatch
+Group=netwatch
+WorkingDirectory=/opt/netwatch/importer
+Environment="NETWATCH_DB=/var/lib/netwatch/flows.db"
+ExecStart=/opt/netwatch/venv/bin/python /opt/netwatch/importer/analytics.py

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Watcher — Länder Drilldown</title>
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/vendor/chart.js"></script>
+<script src="/static/common.js"></script>
+<script src="/static/capture_modal.js"></script>
+</head>
+<body class="bg-slate-950 bg-gradient-to-br from-slate-950 via-[#0f172a] to-slate-900 text-slate-200 h-screen flex flex-col font-sans overflow-hidden">
+
+<header class="flex flex-wrap items-center gap-4 px-4 py-3 border-b border-white/10 bg-slate-900/60 backdrop-blur-md shadow-lg z-10 sticky top-0">
+    <div class="flex items-center gap-3">
+      <h1 class="text-lg font-semibold text-white tracking-wide">Network Watcher</h1>
+      <span class="text-[10px] text-cyan-400 font-mono bg-cyan-950/50 px-1.5 py-0.5 rounded border border-cyan-800/50">v2.0</span>
+    </div>
+    
+    <nav class="flex items-center gap-1.5 flex-wrap">
+      <a href="/" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
+      <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
+      <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
+      <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
+      <a href="/map" class="bg-cyan-700/80 border-cyan-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
+      <a href="/targets" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
+      <a href="/captures" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💾 Captures</a>
+            <a href="/alerts" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🚨 Alerts</a>
+      <a href="/services" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Services</a>
+      <a href="/clients" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">👥 Clients</a>
+      <a href="/docs" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📖 Doku</a>
+    </nav>
+
+    
+    <div class="ml-auto flex items-center gap-3 flex-wrap">
+      <span id="country-title" class="text-cyan-400 font-bold px-2">Land wird geladen...</span>
+      <select id="range" class="bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600">
+        <option value="5m">Letzte 5 Min</option>
+        <option value="1h">Letzte 1 Std</option>
+        <option value="24h" selected>Letzte 24 Std</option>
+        <option value="7d">Letzte 7 Tage</option>
+        <option value="30d">Letzte 30 Tage</option>
+        <option value="custom">Benutzerdefiniert</option>
+      </select>
+    <input type="datetime-local" id="custom-start" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Start">
+    <span id="custom-separator" class="hidden text-slate-400 text-sm">bis</span>
+    <input type="datetime-local" id="custom-end" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Ende">
+      <button id="btn-pcap" onclick="openCaptureModal(code, true);" class="bg-red-700/80 hover:bg-red-600 border border-red-600/50 text-white text-sm px-3 py-1 rounded backdrop-blur-sm transition-colors mr-2">🔴 PCAP</button>
+      <button id="refresh" class="bg-cyan-700/80 hover:bg-cyan-600 border border-cyan-600/50 text-white text-sm px-3 py-1 rounded backdrop-blur-sm transition-colors">Aktualisieren</button>
+    </div>
+  </header>
+
+
+  <main class="flex-1 overflow-y-auto p-4 space-y-4">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      
+      <!-- Top LAN Devices -->
+      <div class="bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl shadow-xl p-4">
+        <h3 class="text-xs font-bold text-slate-400 mb-2 uppercase tracking-wider">Top LAN-Geräte</h3>
+        <table class="w-full text-sm">
+          <tbody id="lan-devices"></tbody>
+        </table>
+      </div>
+
+      <!-- Top Targets -->
+      <div class="bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl shadow-xl p-4">
+        <h3 class="text-xs font-bold text-slate-400 mb-2 uppercase tracking-wider">Top Ziele im Land</h3>
+        <table class="w-full text-sm">
+          <tbody id="country-targets"></tbody>
+        </table>
+      </div>
+      
+      <!-- Protocols -->
+      <div class="bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl shadow-xl p-4">
+        <h3 class="text-xs font-bold text-slate-400 mb-2 uppercase tracking-wider">Protokolle</h3>
+        <div style="position: relative; height: 180px; width: 100%;">
+          <canvas id="protoChart"></canvas>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Flows -->
+    <div class="bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl shadow-xl p-4">
+      <h3 class="text-xs font-bold text-slate-400 mb-2 uppercase tracking-wider">Letzte 100 Flows</h3>
+      <table class="w-full text-xs text-left">
+        <thead class="text-slate-400 uppercase border-b border-slate-700">
+          <tr><th>Wann</th><th>Wer (LAN)</th><th>Wohin (Land)</th><th>Proto/App</th><th class="text-right">Wieviel</th></tr>
+        </thead>
+        <tbody id="flows-body"></tbody>
+      </table>
+    </div>
+
+  </main>
+
+<script>
+const urlParams = new URLSearchParams(window.location.search);
+const code = urlParams.get('code');
+if (!code) window.location.href = '/map';
+document.getElementById('country-title').textContent = "Land: " + code.toUpperCase();
+
+let protoChart = new Chart(document.getElementById('protoChart'), {
+  type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: ['#0891b2', '#7c3aed', '#16a34a', '#d97706', '#dc2626', '#64748b'], borderColor: '#1e293b' }] },
+  options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#cbd5e1' } } } }
+});
+
+async function loadData() {
+  const range = getTimeParams();
+  const [statsRes, flowsRes] = await Promise.all([
+    fetch(`/api/country-stats?code=${code}&${range}`),
+    fetch(`/api/country-flows?code=${code}&${range}`)
+  ]);
+  
+  const stats = await statsRes.json();
+  const flows = await flowsRes.json();
+
+  // Protocols
+  protoChart.data.labels = stats.protocols.map(p => p.proto.toUpperCase());
+  protoChart.data.datasets[0].data = stats.protocols.map(p => p.bytes);
+  protoChart.update();
+
+  // Tables
+  document.getElementById('lan-devices').innerHTML = stats.lan_devices.map(d => `<tr class="border-b border-slate-800"><td class="py-1">${d.hostname}</td><td class="py-1 text-right text-emerald-400 font-bold">${humanBytes(d.bytes)}</td></tr>`).join('');
+  document.getElementById('country-targets').innerHTML = stats.targets.map(t => `<tr class="border-b border-slate-800"><td class="py-1 overflow-hidden text-ellipsis whitespace-nowrap max-w-[150px]" title="${t.host}">${t.host}</td><td class="py-1 text-right text-cyan-400 font-bold">${humanBytes(t.bytes)}</td></tr>`).join('');
+  
+  // Flows
+  document.getElementById('flows-body').innerHTML = flows.flows.map(f => {
+    const timeStr = new Date(f.last_seen * 1000).toLocaleTimeString('de-DE');
+    return `<tr class="border-b border-slate-800/50 hover:bg-slate-800">
+      <td class="py-1.5 px-1 text-slate-400">${timeStr}</td>
+      <td class="py-1.5 px-1 text-emerald-300 font-medium">${f.lan_host} <span class="text-slate-500">${f.direction === 'in' ? '↓' : '↑'}</span></td>
+      <td class="py-1.5 px-1 text-cyan-300 font-medium">${f.country_host}</td>
+      <td class="py-1.5 px-1"><span class="bg-slate-800 px-1.5 py-0.5 rounded border border-slate-700">${f.app || f.proto}</span></td>
+      <td class="py-1.5 px-1 text-right font-mono">${humanBytes(f.bytes)}</td>
+    </tr>`;
+  }).join('');
+}
+
+document.getElementById('range').addEventListener('change', loadData);
+document.getElementById('refresh').addEventListener('click', loadData);
+
+loadData();
+</script>
+</body>
+</html>

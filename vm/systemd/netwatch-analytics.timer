@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Netwatch Background Analytics every 5 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+Unit=netwatch-analytics.service
+
+[Install]
+WantedBy=timers.target

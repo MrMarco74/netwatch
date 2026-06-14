@@ -1,0 +1,1123 @@
+import ipaddress
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+DB_PATH = Path(os.environ.get("NETWATCH_DB", "/var/lib/netwatch/flows.db"))
+
+RANGES = {
+    "5m": 5 * 60,
+    "1h": 60 * 60,
+    "24h": 24 * 60 * 60,
+    "7d": 7 * 24 * 60 * 60,
+    "30d": 30 * 24 * 60 * 60,
+}
+
+# Bucket size for the traffic time series, matched to the nfcapd 5-minute
+# rotation (finer buckets wouldn't add resolution below that).
+BUCKET_SECONDS = {
+    "5m": 30,
+    "1h": 5 * 60,
+    "24h": 60 * 60,
+    "7d": 6 * 60 * 60,
+    "30d": 24 * 60 * 60,
+}
+
+# LAN gateway (FritzBox) - the topology view treats this as the
+# Internet exit point.
+GATEWAY_IP = os.environ.get("NETWATCH_GATEWAY_IP", "192.168.10.1")
+
+# Friendly names for common ports, shown alongside the port number in the UI.
+PORT_NAMES = {
+    20: "FTP-Data", 21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP",
+    53: "DNS", 67: "DHCP", 68: "DHCP", 80: "HTTP", 110: "POP3",
+    111: "RPC", 123: "NTP", 137: "NetBIOS", 138: "NetBIOS", 139: "SMB",
+    143: "IMAP", 161: "SNMP", 162: "SNMP-Trap", 179: "BGP", 389: "LDAP",
+    443: "HTTPS", 445: "SMB", 465: "SMTPS", 514: "Syslog", 546: "DHCPv6",
+    547: "DHCPv6", 587: "SMTP-Submission", 631: "IPP", 853: "DNS-over-TLS",
+    993: "IMAPS", 995: "POP3S", 1433: "MSSQL", 1900: "SSDP/UPnP",
+    1883: "MQTT", 2055: "NetFlow", 2375: "Docker", 2376: "Docker-TLS",
+    3306: "MySQL", 3389: "RDP", 5000: "UPnP/HTTP", 5060: "SIP",
+    5223: "APNs", 5353: "mDNS", 5432: "PostgreSQL", 5900: "VNC",
+    6379: "Redis", 8006: "Proxmox", 8080: "HTTP-Alt", 8443: "HTTPS-Alt",
+    8883: "MQTT-TLS", 9100: "Printer/JetDirect", 21027: "Syncthing-Discovery",
+    22000: "Syncthing",
+}
+
+
+def port_label(port: int) -> str | None:
+    return PORT_NAMES.get(port)
+
+
+def get_conn() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    # Created here (not just via importer/schema.sql) so the webapp can use
+    # them right after deploy, before the next import cycle runs.
+    conn.executescript(
+        """CREATE TABLE IF NOT EXISTS device_categories (
+               id          INTEGER PRIMARY KEY AUTOINCREMENT,
+               name        TEXT NOT NULL UNIQUE,
+               color       TEXT NOT NULL DEFAULT '#64748b',
+               created_at  INTEGER NOT NULL
+           );
+           CREATE TABLE IF NOT EXISTS device_category_assignments (
+               ip          TEXT PRIMARY KEY,
+               category_id INTEGER NOT NULL REFERENCES device_categories(id) ON DELETE CASCADE
+           );"""
+    )
+    return conn
+
+
+def range_seconds(range_key: str, start: int | None = None, end: int | None = None) -> int:
+    return RANGES.get(range_key, RANGES["1h"])
+
+
+def get_time_bounds(range_key: str, start: int | None = None, end: int | None = None) -> tuple[int, int]:
+    if start is not None and end is not None:
+        return start, end
+    end_ts = int(time.time())
+    start_ts = end_ts - range_seconds(range_key)
+    return start_ts, end_ts
+
+
+def _hostnames(conn: sqlite3.Connection) -> dict[str, str]:
+    return {
+        row["ip"]: row["hostname"]
+        for row in conn.execute("SELECT ip, hostname FROM hostnames")
+        if row["hostname"]
+    }
+
+def _ip_metadata(conn: sqlite3.Connection) -> dict[str, dict]:
+    try:
+        return {
+            row["ip"]: dict(row)
+            for row in conn.execute("SELECT ip, country, asn, org, domain, threat_level, is_known_good FROM ip_metadata")
+        }
+    except sqlite3.OperationalError:
+        # Table might not exist during migration/first run
+        return {}
+
+def guess_app(port: int, domain: str | None, proto: str) -> str | None:
+    if not domain:
+        return port_label(port)
+    d = domain.lower()
+    if "netflix" in d: return "Netflix"
+    if "youtube" in d or "googlevideo" in d: return "YouTube"
+    if "spotify" in d: return "Spotify"
+    if "whatsapp" in d: return "WhatsApp"
+    if "facebook" in d or "fbcdn" in d: return "Facebook"
+    if "amazon" in d or "aws" in d: return "Amazon/AWS"
+    if "apple" in d or "icloud" in d: return "Apple Services"
+    if "microsoft" in d or "windowsupdate" in d: return "Microsoft"
+    return port_label(port)
+
+
+
+def graph_data(range_key: str, start: int | None = None, end: int | None = None) -> dict:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    is_lan = make_is_lan_func(conn)
+    names = _hostnames(conn)
+    metadata = _ip_metadata(conn)
+    rows = conn.execute(
+        """SELECT src_ip, dst_ip, proto, src_port, dst_port,
+                  SUM(bytes) AS bytes, SUM(packets) AS packets, COUNT(*) AS flow_count
+           FROM flows
+           WHERE last_seen >= ? AND last_seen <= ?
+           GROUP BY src_ip, dst_ip, proto, src_port, dst_port""",
+        (start_ts, end_ts),
+    ).fetchall()
+    conn.close()
+
+    node_bytes: dict[str, int] = {}
+    edges: dict[tuple[str, str], dict] = {}
+
+    for row in rows:
+        src, dst = row["src_ip"], row["dst_ip"]
+        node_bytes[src] = node_bytes.get(src, 0) + row["bytes"]
+        node_bytes[dst] = node_bytes.get(dst, 0) + row["bytes"]
+
+        key = (src, dst)
+        edge = edges.setdefault(key, {
+            "bytes": 0, "packets": 0, "flow_count": 0,
+            "top_proto": row["proto"], "top_port": row["dst_port"],
+            "top_src_port": row["src_port"], "top_bytes": 0,
+        })
+        edge["bytes"] += row["bytes"]
+        edge["packets"] += row["packets"]
+        edge["flow_count"] += row["flow_count"]
+        if row["bytes"] > edge["top_bytes"]:
+            edge["top_bytes"] = row["bytes"]
+            edge["top_proto"] = row["proto"]
+            edge["top_port"] = row["dst_port"]
+            edge["top_src_port"] = row["src_port"]
+
+    nodes = []
+    for ip, total in node_bytes.items():
+        meta = metadata.get(ip, {})
+        # Use domain if sniffed, else hostname, else IP
+        label = meta.get("domain") or names.get(ip, ip)
+        nodes.append({
+            "data": {
+                "id": ip, 
+                "label": label, 
+                "bytes": total,
+                "country": meta.get("country"),
+                "threat_level": meta.get("threat_level", 0),
+                "is_known_good": meta.get("is_known_good", 0),
+                "is_lan": is_lan(ip)
+            }
+        })
+    edge_list = [
+        {"data": {
+            "id": f"e{i}",
+            "source": src,
+            "target": dst,
+            "bytes": e["bytes"],
+            "packets": e["packets"],
+            "flow_count": e["flow_count"],
+            "proto": e["top_proto"],
+            "port": e["top_port"],
+            "src_port": e["top_src_port"],
+        }}
+        for i, ((src, dst), e) in enumerate(edges.items())
+    ]
+
+    return {"nodes": nodes, "edges": edge_list}
+
+
+def port_stats(range_key: str, limit: int = 100, start: int | None = None, end: int | None = None) -> dict:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+
+    def _query(column: str) -> list[dict]:
+        rows = conn.execute(
+            f"""SELECT proto, {column} AS port,
+                       SUM(bytes) AS bytes, SUM(packets) AS packets, COUNT(*) AS flow_count
+                FROM flows
+                WHERE last_seen >= ? AND last_seen <= ?
+                GROUP BY proto, {column}
+                ORDER BY bytes DESC
+                LIMIT ?""",
+            (start_ts, end_ts, limit),
+        ).fetchall()
+        return [
+            {**dict(row), "service": port_label(row["port"])}
+            for row in rows
+        ]
+
+    result = {"src": _query("src_port"), "dst": _query("dst_port")}
+    conn.close()
+    return result
+
+
+def top_flows(range_key: str, limit: int = 100, device: str = None, start: int | None = None, end: int | None = None) -> list[dict]:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    names = _hostnames(conn)
+    metadata = _ip_metadata(conn)
+    
+    if device:
+        rows = conn.execute(
+            """SELECT src_ip, src_port, dst_ip, dst_port, proto,
+                      SUM(bytes) AS bytes, SUM(packets) AS packets,
+                      MIN(first_seen) AS first_seen, MAX(last_seen) AS last_seen,
+                      COUNT(*) AS flow_count
+               FROM flows
+               WHERE last_seen >= ? AND last_seen <= ? AND (src_ip = ? OR dst_ip = ?)
+               GROUP BY src_ip, src_port, dst_ip, dst_port, proto
+               ORDER BY bytes DESC
+               LIMIT ?""",
+            (start_ts, end_ts, device, device, limit),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """SELECT src_ip, src_port, dst_ip, dst_port, proto,
+                      SUM(bytes) AS bytes, SUM(packets) AS packets,
+                      MIN(first_seen) AS first_seen, MAX(last_seen) AS last_seen,
+                      COUNT(*) AS flow_count
+               FROM flows
+               WHERE last_seen >= ? AND last_seen <= ?
+               GROUP BY src_ip, src_port, dst_ip, dst_port, proto
+               ORDER BY bytes DESC
+               LIMIT ?""",
+            (start_ts, end_ts, limit),
+        ).fetchall()
+    conn.close()
+    
+    result = []
+    for row in rows:
+        d = dict(row)
+        src_meta = metadata.get(d["src_ip"], {})
+        dst_meta = metadata.get(d["dst_ip"], {})
+        d["src_host"] = src_meta.get("domain") or names.get(d["src_ip"], d["src_ip"])
+        d["dst_host"] = dst_meta.get("domain") or names.get(d["dst_ip"], d["dst_ip"])
+        d["src_country"] = src_meta.get("country")
+        d["dst_country"] = dst_meta.get("country")
+        d["src_threat"] = src_meta.get("threat_level", 0)
+        d["dst_threat"] = dst_meta.get("threat_level", 0)
+        d["src_known_good"] = src_meta.get("is_known_good", 0)
+        d["dst_known_good"] = dst_meta.get("is_known_good", 0)
+        d["app"] = guess_app(d["dst_port"], dst_meta.get("domain"), d["proto"])
+        result.append(d)
+    return result
+
+
+def internal_graph_data(range_key: str, start: int | None = None, end: int | None = None) -> dict:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    is_lan = make_is_lan_func(conn)
+    names = _hostnames(conn)
+    metadata = _ip_metadata(conn)
+
+    rows = conn.execute(
+        """SELECT src_ip, dst_ip, SUM(bytes) AS bytes
+           FROM flows
+           WHERE last_seen >= ? AND last_seen <= ?
+           GROUP BY src_ip, dst_ip""",
+        (start_ts, end_ts),
+    ).fetchall()
+    conn.close()
+
+    node_bytes = {}
+    node_ips = {}
+    edge_bytes = {}
+
+    for row in rows:
+        src = row["src_ip"]
+        dst = row["dst_ip"]
+        total = row["bytes"]
+
+        if not is_lan(src) or not is_lan(dst):
+            continue
+
+        src_id = names.get(src, src)
+        dst_id = names.get(dst, dst)
+
+        if src_id == dst_id:
+            continue
+
+        edge_key = (src_id, dst_id)
+        edge_bytes[edge_key] = edge_bytes.get(edge_key, 0) + total
+
+        node_bytes[src_id] = node_bytes.get(src_id, 0) + total
+        if src_id not in node_ips:
+            node_ips[src_id] = set()
+        node_ips[src_id].add(src)
+
+        node_bytes[dst_id] = node_bytes.get(dst_id, 0) + total
+        if dst_id not in node_ips:
+            node_ips[dst_id] = set()
+        node_ips[dst_id].add(dst)
+
+    edges = []
+    for (s, t), total in edge_bytes.items():
+        edges.append({
+            "data": {
+                "source": s,
+                "target": t,
+                "bytes": total
+            }
+        })
+
+    nodes = []
+    for host_id, total in node_bytes.items():
+        nodes.append({
+            "data": {
+                "id": host_id, 
+                "label": host_id, 
+                "ips": list(node_ips[host_id]),
+                "bytes": total,
+                "threat_level": 0,
+                "is_known_good": 0,
+                "is_lan": True
+            }
+        })
+
+    return {"nodes": nodes, "edges": edges}
+
+
+def _scope(ip: str) -> str:
+    try:
+        return "intern" if ipaddress.ip_address(ip).is_private else "extern"
+    except ValueError:
+        return "?"
+
+
+def _is_device_ip(ip: str) -> bool:
+    """True for "real" LAN devices: private IPv4, not the gateway itself,
+    and not a subnet broadcast/network address."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    if addr.version != 4 or not addr.is_private:
+        return False
+    if str(addr) == GATEWAY_IP:
+        return False
+    if addr.is_multicast or addr.is_link_local:
+        return False
+    last_octet = str(addr).rsplit(".", 1)[-1]
+    return last_octet not in ("0", "255")
+
+def is_lan_ip(ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip)
+        if addr.version == 4:
+            return _is_device_ip(ip) or str(addr) == GATEWAY_IP
+        else:
+            return addr.is_private or addr.is_link_local or addr.is_multicast
+    except ValueError:
+        return False
+
+def _is_internet_ip(ip: str) -> bool:
+    """True for genuinely public addresses - excludes private, multicast,
+    link-local, loopback and other reserved ranges (mDNS/SSDP/IGMP noise)."""
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return not (
+        addr.is_private or addr.is_multicast or addr.is_link_local
+        or addr.is_loopback or addr.is_reserved or addr.is_unspecified
+    )
+
+
+def _local_ipv6_prefixes(ips: set[str]) -> set[int]:
+    """/64 prefixes seen on EUI-64-derived addresses - i.e. the LAN's own
+    globally-routed IPv6 prefix(es). FritzBox-delegated /64s are public
+    addresses but still LAN-local, not "internet"."""
+    prefixes = set()
+    for ip in ips:
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        if addr.version != 6 or addr.is_link_local or addr.is_multicast:
+            continue
+        iid = addr.packed[8:]
+        if iid[3:5] == b"\xff\xfe":
+            prefixes.add(int(addr) >> 64)
+    return prefixes
+
+
+
+_cached_v6_prefixes = None
+_cached_v6_time = 0
+
+def make_is_lan_func(conn):
+    global _cached_v6_prefixes, _cached_v6_time
+    import time
+    now = time.time()
+    if _cached_v6_prefixes is None or now - _cached_v6_time > 3600:
+        all_ips = _all_seen_ips(conn)
+        _cached_v6_prefixes = _local_ipv6_prefixes(all_ips)
+        _cached_v6_time = now
+
+    local_v6 = _cached_v6_prefixes
+    cache = {}
+
+    def is_lan(ip: str) -> bool:
+        if ip in cache: return cache[ip]
+        try:
+            addr = ipaddress.ip_address(ip)
+            if addr.version == 4:
+                res = _is_device_ip(ip) or str(addr) == GATEWAY_IP
+            else:
+                res = (int(addr) >> 64) in local_v6 or addr.is_private or addr.is_link_local or addr.is_multicast
+        except ValueError:
+            res = False
+        cache[ip] = res
+        return res
+    return is_lan
+
+
+def internet_talkers(range_key: str, limit: int = 10, device: str = None, start: int | None = None, end: int | None = None) -> list[dict]:
+    """LAN devices ranked by total traffic to/from the public internet."""
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    names = _hostnames(conn)
+    all_ips = _all_seen_ips(conn)
+    local_v6_prefixes = _local_ipv6_prefixes(all_ips)
+
+    def is_lan(ip: str) -> bool:
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            return False
+        if addr.version == 4:
+            return _is_device_ip(ip)
+        return (int(addr) >> 64) in local_v6_prefixes
+
+    if device:
+        rows = conn.execute(
+            """SELECT src_ip, dst_ip, SUM(bytes) AS bytes
+               FROM flows WHERE last_seen >= ? AND last_seen <= ? AND (src_ip = ? OR dst_ip = ?)
+               GROUP BY src_ip, dst_ip""",
+            (start_ts, end_ts, device, device),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            """SELECT src_ip, dst_ip, SUM(bytes) AS bytes
+               FROM flows WHERE last_seen >= ? AND last_seen <= ?
+               GROUP BY src_ip, dst_ip""",
+            (start_ts, end_ts),
+        ).fetchall()
+    conn.close()
+
+    talkers: dict[str, dict] = {}
+    for row in rows:
+        src, dst, b = row["src_ip"], row["dst_ip"], row["bytes"]
+        if is_lan(src) and not is_lan(dst) and _is_internet_ip(dst):
+            device, peer, direction = src, dst, "sent"
+        elif is_lan(dst) and not is_lan(src) and _is_internet_ip(src):
+            device, peer, direction = dst, src, "received"
+        else:
+            continue
+
+        t = talkers.setdefault(device, {"sent": 0, "received": 0, "peers": {}})
+        t[direction] += b
+        t["peers"][peer] = t["peers"].get(peer, 0) + b
+
+    result = []
+    for ip, t in talkers.items():
+        top_peer_ip = max(t["peers"], key=t["peers"].get)
+        result.append({
+            "ip": ip,
+            "hostname": names.get(ip, ip),
+            "sent": t["sent"],
+            "received": t["received"],
+            "total": t["sent"] + t["received"],
+            "top_peer": names.get(top_peer_ip, top_peer_ip),
+        })
+
+    result.sort(key=lambda d: d["total"], reverse=True)
+    return result[:limit]
+
+
+def _all_seen_ips(conn: sqlite3.Connection) -> set[str]:
+    ips = set()
+    for row in conn.execute("SELECT DISTINCT src_ip FROM flows"):
+        ips.add(row[0])
+    for row in conn.execute("SELECT DISTINCT dst_ip FROM flows"):
+        ips.add(row[0])
+    return ips
+
+
+def topology_data(range_key: str, start: int | None = None, end: int | None = None) -> dict:
+    """Star topology: FritzBox (gateway) on one side, all known LAN devices
+    on the other. Edge width = bytes exchanged directly with the gateway."""
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    names = _hostnames(conn)
+    categories = {row["id"]: row for row in conn.execute("SELECT id, name, color FROM device_categories")}
+    assignments = _device_category_assignments(conn)
+    device_ips = {ip for ip in _all_seen_ips(conn) if _is_device_ip(ip)}
+
+    rows = conn.execute(
+        """SELECT src_ip, dst_ip, SUM(bytes) AS bytes
+           FROM flows
+           WHERE last_seen >= ? AND last_seen <= ? AND (src_ip = ? OR dst_ip = ?)
+           GROUP BY src_ip, dst_ip""",
+        (start_ts, end_ts, GATEWAY_IP, GATEWAY_IP),
+    ).fetchall()
+    conn.close()
+
+    down_bytes: dict[str, int] = {}  # gateway -> device (download for device)
+    up_bytes: dict[str, int] = {}    # device -> gateway (upload for device)
+    for row in rows:
+        if row["src_ip"] == GATEWAY_IP:
+            other, target = row["dst_ip"], down_bytes
+        else:
+            other, target = row["src_ip"], up_bytes
+        if other not in device_ips:
+            continue
+        target[other] = target.get(other, 0) + row["bytes"]
+
+    edge_bytes = {
+        ip: down_bytes.get(ip, 0) + up_bytes.get(ip, 0)
+        for ip in device_ips
+        if down_bytes.get(ip, 0) + up_bytes.get(ip, 0) > 0
+    }
+
+    duration = max(1, end_ts - start_ts)
+
+    def _kbps(b: int) -> float:
+        return round(b * 8 / 1000 / duration, 2)
+
+    nodes = [{"data": {"id": GATEWAY_IP, "label": "FritzBox", "gateway": True, "bytes": 0}}]
+    for ip in sorted(device_ips):
+        d, u = down_bytes.get(ip, 0), up_bytes.get(ip, 0)
+        cat_id = assignments.get(ip)
+        cat = categories.get(cat_id) if cat_id else None
+        nodes.append({"data": {
+            "id": ip, "label": names.get(ip, ip), "gateway": False,
+            "bytes": edge_bytes.get(ip, 0),
+            "down_bytes": d, "up_bytes": u,
+            "down_kbps": _kbps(d), "up_kbps": _kbps(u),
+            "category_id": cat_id,
+            "category_name": cat["name"] if cat else None,
+            "category_color": cat["color"] if cat else None,
+        }})
+
+    edges = [
+        {"data": {"id": f"gw-{ip}", "source": GATEWAY_IP, "target": ip, "bytes": b}}
+        for ip, b in edge_bytes.items()
+    ]
+
+    return {"nodes": nodes, "edges": edges}
+
+
+def protocol_breakdown(range_key: str, start: int | None = None, end: int | None = None) -> list[dict]:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    rows = conn.execute(
+        """SELECT proto, SUM(bytes) AS bytes, SUM(packets) AS packets, COUNT(*) AS flow_count
+           FROM flows WHERE last_seen >= ? AND last_seen <= ?
+           GROUP BY proto ORDER BY bytes DESC""",
+        (start_ts, end_ts),
+    ).fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+
+def traffic_timeseries(range_key: str, device_ip: str | None, start: int | None = None, end: int | None = None) -> dict:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    bucket = BUCKET_SECONDS.get(range_key, 300)
+    conn = get_conn()
+
+    def _series(condition: str, params: tuple) -> list[dict]:
+        rows = conn.execute(
+            f"""SELECT (last_seen / {bucket}) * {bucket} AS bucket, SUM(bytes) AS bytes
+                FROM flows WHERE last_seen >= ? AND last_seen <= ? AND {condition}
+                GROUP BY bucket ORDER BY bucket""",
+            params,
+        ).fetchall()
+        return [dict(row) for row in rows]
+
+    if device_ip:
+        sent = _series("src_ip = ?", (start_ts, end_ts, device_ip))
+        received = _series("dst_ip = ?", (start_ts, end_ts, device_ip))
+    else:
+        sent = _series("1=1", (start_ts, end_ts))
+        received = []
+
+    conn.close()
+    return {"bucket_seconds": bucket, "sent": sent, "received": received}
+
+
+def wan_traffic(range_key: str, start: int | None = None, end: int | None = None) -> dict:
+    """FritzBox WAN send/receive rates over time, polled via TR-064."""
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    bucket = BUCKET_SECONDS.get(range_key, 300)
+    conn = get_conn()
+    rows = conn.execute(
+        f"""SELECT (ts / {bucket}) * {bucket} AS bucket,
+                   AVG(rate_sent) AS rate_sent, AVG(rate_received) AS rate_received
+            FROM wan_traffic WHERE ts >= ? AND ts <= ?
+            GROUP BY bucket ORDER BY bucket""",
+        (start_ts, end_ts),
+    ).fetchall()
+    conn.close()
+    return {"bucket_seconds": bucket, "samples": [dict(row) for row in rows]}
+
+
+def _device_category_assignments(conn: sqlite3.Connection) -> dict[str, int]:
+    return {
+        row["ip"]: row["category_id"]
+        for row in conn.execute("SELECT ip, category_id FROM device_category_assignments")
+    }
+
+
+def device_list(new_days: int = 2) -> list[dict]:
+    cutoff_new = int(time.time()) - new_days * 86400
+    conn = get_conn()
+    names = _hostnames(conn)
+    categories = {row["id"]: row for row in conn.execute("SELECT id, name, color FROM device_categories")}
+    assignments = _device_category_assignments(conn)
+    rows = conn.execute(
+        """SELECT ip, MIN(first_seen) AS first_seen, MAX(last_seen) AS last_seen FROM (
+               SELECT src_ip AS ip, first_seen, last_seen FROM flows
+               UNION ALL
+               SELECT dst_ip AS ip, first_seen, last_seen FROM flows
+           ) GROUP BY ip"""
+    ).fetchall()
+    conn.close()
+
+    devices = []
+    for row in rows:
+        if not _is_device_ip(row["ip"]):
+            continue
+        cat_id = assignments.get(row["ip"])
+        cat = categories.get(cat_id) if cat_id else None
+        devices.append({
+            "ip": row["ip"],
+            "hostname": names.get(row["ip"], row["ip"]),
+            "first_seen": row["first_seen"],
+            "last_seen": row["last_seen"],
+            "is_new": row["first_seen"] >= cutoff_new,
+            "category_id": cat_id,
+            "category_name": cat["name"] if cat else None,
+            "category_color": cat["color"] if cat else None,
+        })
+    return sorted(devices, key=lambda d: d["first_seen"], reverse=True)
+
+
+def list_categories() -> list[dict]:
+    conn = get_conn()
+    rows = conn.execute("SELECT id, name, color FROM device_categories ORDER BY name").fetchall()
+    conn.close()
+    return [dict(row) for row in rows]
+
+
+def create_category(name: str, color: str) -> dict:
+    name = name.strip()
+    conn = get_conn()
+    cur = conn.execute(
+        "INSERT INTO device_categories (name, color, created_at) VALUES (?, ?, ?)",
+        (name, color, int(time.time())),
+    )
+    conn.commit()
+    cat_id = cur.lastrowid
+    conn.close()
+    return {"id": cat_id, "name": name, "color": color}
+
+
+def delete_category(category_id: int):
+    conn = get_conn()
+    conn.execute("DELETE FROM device_category_assignments WHERE category_id = ?", (category_id,))
+    conn.execute("DELETE FROM device_categories WHERE id = ?", (category_id,))
+    conn.commit()
+    conn.close()
+
+
+def set_device_category(ip: str, category_id: int | None):
+    conn = get_conn()
+    if category_id is None:
+        conn.execute("DELETE FROM device_category_assignments WHERE ip = ?", (ip,))
+    else:
+        conn.execute(
+            """INSERT INTO device_category_assignments (ip, category_id) VALUES (?, ?)
+               ON CONFLICT(ip) DO UPDATE SET category_id = excluded.category_id""",
+            (ip, category_id),
+        )
+    conn.commit()
+    conn.close()
+
+
+def analysis_summary(range_key: str, limit: int = 25, start: int | None = None, end: int | None = None) -> dict:
+    """Compact summary of recent traffic, suitable as LLM prompt context."""
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    names = _hostnames(conn)
+
+    totals = dict(conn.execute(
+        """SELECT COUNT(*) AS flow_count, COALESCE(SUM(bytes), 0) AS bytes,
+                  COALESCE(SUM(packets), 0) AS packets,
+                  COUNT(DISTINCT src_ip) AS unique_src,
+                  COUNT(DISTINCT dst_ip) AS unique_dst
+           FROM flows WHERE last_seen >= ? AND last_seen <= ?""",
+        (start_ts, end_ts),
+    ).fetchone())
+
+    rows = conn.execute(
+        """SELECT src_ip, src_port, dst_ip, dst_port, proto,
+                  SUM(bytes) AS bytes, SUM(packets) AS packets, COUNT(*) AS flow_count
+           FROM flows WHERE last_seen >= ? AND last_seen <= ?
+           GROUP BY src_ip, src_port, dst_ip, dst_port, proto
+           ORDER BY bytes DESC LIMIT ?""",
+        (start_ts, end_ts, limit),
+    ).fetchall()
+    conn.close()
+
+    top_flows = [
+        {
+            "src": names.get(r["src_ip"], r["src_ip"]),
+            "src_ip": r["src_ip"],
+            "src_port": r["src_port"],
+            "src_scope": _scope(r["src_ip"]),
+            "dst": names.get(r["dst_ip"], r["dst_ip"]),
+            "dst_ip": r["dst_ip"],
+            "dst_port": r["dst_port"],
+            "dst_scope": _scope(r["dst_ip"]),
+            "service": port_label(r["dst_port"]),
+            "proto": r["proto"],
+            "bytes": r["bytes"],
+            "packets": r["packets"],
+            "flow_count": r["flow_count"],
+        }
+        for r in rows
+    ]
+
+    ports = port_stats(range_key, limit=15)
+
+    return {
+        "range": range_key,
+        "totals": totals,
+        "top_flows": top_flows,
+        "top_dst_ports": ports["dst"],
+        "top_src_ports": ports["src"],
+    }
+
+
+def set_known_good(ip: str, status: int):
+    conn = get_conn()
+    conn.execute(
+        """INSERT INTO ip_metadata (ip, is_known_good, updated_at) 
+           VALUES (?, ?, ?) 
+           ON CONFLICT(ip) DO UPDATE SET is_known_good=?, updated_at=?""",
+        (ip, status, int(time.time()), status, int(time.time()))
+    )
+    conn.commit()
+    conn.close()
+
+
+def external_targets(range_key: str, limit: int = 100, start: int | None = None, end: int | None = None) -> list[dict]:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    is_lan = make_is_lan_func(conn)
+    names = _hostnames(conn)
+    metadata = _ip_metadata(conn)
+    
+    rows = conn.execute(
+        """SELECT dst_ip AS ip,
+                  SUM(bytes) AS bytes, SUM(packets) AS packets,
+                  MIN(first_seen) AS first_seen, MAX(last_seen) AS last_seen,
+                  COUNT(*) AS flow_count
+           FROM flows
+           WHERE last_seen >= ? AND last_seen <= ?
+           GROUP BY dst_ip
+           ORDER BY bytes DESC
+           LIMIT ?""",
+        (start_ts, end_ts, limit * 2), # Query more to filter out LAN
+    ).fetchall()
+    conn.close()
+
+    result = []
+    for row in rows:
+        ip = row["ip"]
+        if is_lan(ip) or not _is_internet_ip(ip):
+            continue
+            
+        d = dict(row)
+        meta = metadata.get(ip, {})
+        d["hostname"] = meta.get("domain") or names.get(ip, ip)
+        d["country"] = meta.get("country")
+        d["threat_level"] = meta.get("threat_level", 0)
+        d["is_known_good"] = meta.get("is_known_good", 0)
+        result.append(d)
+        
+        if len(result) >= limit:
+            break
+            
+    return result
+
+
+def threat_hits(range_key: str, limit: int = 200, start: int | None = None, end: int | None = None) -> list[dict]:
+    """Flows to/from IPs flagged via threat intel feeds (ip_metadata.threat_level > 0)."""
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    names = _hostnames(conn)
+    metadata = _ip_metadata(conn)
+
+    flagged_ips = {ip for ip, m in metadata.items() if m.get("threat_level", 0) > 0}
+    if not flagged_ips:
+        conn.close()
+        return []
+
+    rows = conn.execute(
+        """SELECT src_ip, dst_ip,
+                  SUM(bytes) AS bytes, SUM(packets) AS packets,
+                  MIN(first_seen) AS first_seen, MAX(last_seen) AS last_seen,
+                  COUNT(*) AS flow_count
+           FROM flows
+           WHERE last_seen >= ? AND last_seen <= ?
+           GROUP BY src_ip, dst_ip
+           ORDER BY last_seen DESC""",
+        (start_ts, end_ts),
+    ).fetchall()
+    conn.close()
+
+    result = []
+    for row in rows:
+        if row["dst_ip"] in flagged_ips:
+            threat_ip, direction = row["dst_ip"], "outbound"
+        elif row["src_ip"] in flagged_ips:
+            threat_ip, direction = row["src_ip"], "inbound"
+        else:
+            continue
+
+        d = dict(row)
+        meta = metadata.get(threat_ip, {})
+        d["threat_ip"] = threat_ip
+        d["direction"] = direction
+        d["hostname"] = meta.get("domain") or names.get(threat_ip, threat_ip)
+        d["country"] = meta.get("country")
+        result.append(d)
+        if len(result) >= limit:
+            break
+
+    return result
+
+
+def stats() -> dict:
+    conn = get_conn()
+    flow_count = conn.execute("SELECT COUNT(*) FROM flows").fetchone()[0]
+    last_import = conn.execute("SELECT MAX(imported_at) FROM imported_files").fetchone()[0]
+    oldest = conn.execute("SELECT MIN(first_seen) FROM flows").fetchone()[0]
+    conn.close()
+    db_size = DB_PATH.stat().st_size if DB_PATH.exists() else 0
+    return {
+        "flow_count": flow_count,
+        "last_import": last_import,
+        "oldest_flow": oldest,
+        "db_size_bytes": db_size,
+    }
+
+
+def internal_peers(range_key: str, device: str, limit: int = 10, start: int | None = None, end: int | None = None) -> list[dict]:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    is_lan = make_is_lan_func(conn)
+    names = _hostnames(conn)
+    
+    rows = conn.execute(
+        """SELECT src_ip, dst_ip, SUM(bytes) AS bytes
+           FROM flows WHERE last_seen >= ? AND last_seen <= ? AND (src_ip = ? OR dst_ip = ?)
+           GROUP BY src_ip, dst_ip""",
+        (start_ts, end_ts, device, device)
+    ).fetchall()
+    conn.close()
+
+    peers = {}
+    for row in rows:
+        src, dst, b = row["src_ip"], row["dst_ip"], row["bytes"]
+        if not is_lan(src) or not is_lan(dst):
+            continue
+        peer = dst if src == device else src
+        if peer == device: continue
+        peers[peer] = peers.get(peer, 0) + b
+
+    result = [{"ip": ip, "hostname": names.get(ip, ip), "bytes": b} for ip, b in peers.items()]
+    result.sort(key=lambda x: x["bytes"], reverse=True)
+    return result[:limit]
+
+
+def geo_traffic(range_key: str, start: int | None = None, end: int | None = None) -> dict:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    is_lan = make_is_lan_func(conn)
+    meta = _ip_metadata(conn)
+    names = _hostnames(conn)
+    rows = conn.execute(
+        """SELECT src_ip, dst_ip, SUM(bytes) AS bytes
+           FROM flows WHERE last_seen >= ? AND last_seen <= ?
+           GROUP BY src_ip, dst_ip""",
+        (start_ts, end_ts)
+    ).fetchall()
+    conn.close()
+
+    countries = {}
+    for row in rows:
+        src, dst, b = row["src_ip"], row["dst_ip"], row["bytes"]
+        if not is_lan(src) and is_lan(dst):
+            country = meta.get(src, {}).get("country")
+            target_ip = src
+        elif is_lan(src) and not is_lan(dst):
+            country = meta.get(dst, {}).get("country")
+            target_ip = dst
+        else:
+            continue
+        if country:
+            c = countries.setdefault(country, {"bytes": 0, "targets_map": {}})
+            c["bytes"] += b
+            c["targets_map"][target_ip] = c["targets_map"].get(target_ip, 0) + b
+            
+    result = {}
+    for country, data in countries.items():
+        targets = [{"host": meta.get(ip, {}).get("domain") or names.get(ip, ip), "bytes": b} for ip, b in data["targets_map"].items()]
+        targets.sort(key=lambda x: x["bytes"], reverse=True)
+        result[country] = {
+            "bytes": data["bytes"],
+            "targets": targets[:7]
+        }
+            
+    return result
+
+
+def trends_daily(range_key: str = "30d", start: int | None = None, end: int | None = None) -> list[dict]:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    is_lan = make_is_lan_func(conn)
+    rows = conn.execute(
+        """SELECT strftime('%Y-%m-%d', datetime(last_seen, 'unixepoch', 'localtime')) AS day,
+                  src_ip, dst_ip, SUM(bytes) AS bytes
+           FROM flows WHERE last_seen >= ? AND last_seen <= ?
+           GROUP BY day, src_ip, dst_ip""",
+        (start_ts, end_ts)
+    ).fetchall()
+    conn.close()
+
+    daily = {}
+    for row in rows:
+        day, src, dst, b = row["day"], row["src_ip"], row["dst_ip"], row["bytes"]
+        d = daily.setdefault(day, {"sent": 0, "received": 0})
+        if is_lan(src) and not is_lan(dst):
+            d["sent"] += b
+        elif is_lan(dst) and not is_lan(src):
+            d["received"] += b
+
+    result = [{"day": k, "sent": v["sent"], "received": v["received"]} for k, v in sorted(daily.items())]
+    return result
+
+
+def trends_hourly(range_key: str = "7d", start: int | None = None, end: int | None = None) -> list[dict]:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    is_lan = make_is_lan_func(conn)
+    rows = conn.execute(
+        """SELECT strftime('%Y-%m-%d %H:00', datetime(last_seen, 'unixepoch', 'localtime')) AS hour,
+                  src_ip, dst_ip, SUM(bytes) AS bytes
+           FROM flows WHERE last_seen >= ? AND last_seen <= ?
+           GROUP BY hour, src_ip, dst_ip""",
+        (start_ts, end_ts)
+    ).fetchall()
+    conn.close()
+
+    hourly = {}
+    for row in rows:
+        hour, src, dst, b = row["hour"], row["src_ip"], row["dst_ip"], row["bytes"]
+        d = hourly.setdefault(hour, {"sent": 0, "received": 0})
+        if is_lan(src) and not is_lan(dst):
+            d["sent"] += b
+        elif is_lan(dst) and not is_lan(src):
+            d["received"] += b
+
+    result = [{"hour": k, "sent": v["sent"], "received": v["received"]} for k, v in sorted(hourly.items())]
+    return result
+
+
+def trends_top_devices(range_key: str = "30d", limit: int = 10, start: int | None = None, end: int | None = None) -> list[dict]:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    is_lan = make_is_lan_func(conn)
+    names = _hostnames(conn)
+    rows = conn.execute(
+        """SELECT src_ip, dst_ip, SUM(bytes) AS bytes
+           FROM flows WHERE last_seen >= ? AND last_seen <= ?
+           GROUP BY src_ip, dst_ip""",
+        (start_ts, end_ts)
+    ).fetchall()
+    conn.close()
+
+    devices = {}
+    for row in rows:
+        src, dst, b = row["src_ip"], row["dst_ip"], row["bytes"]
+        if is_lan(src): devices[src] = devices.get(src, 0) + b
+        if is_lan(dst): devices[dst] = devices.get(dst, 0) + b
+
+    result = [{"ip": ip, "hostname": names.get(ip, ip), "bytes": b} for ip, b in devices.items()]
+    result.sort(key=lambda x: x["bytes"], reverse=True)
+    return result[:limit]
+
+
+
+def country_stats(code: str, range_key: str, start: int | None = None, end: int | None = None) -> dict:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    is_lan = make_is_lan_func(conn)
+    names = _hostnames(conn)
+    meta = _ip_metadata(conn)
+
+    rows = conn.execute(
+        """SELECT f.src_ip, f.dst_ip, f.proto, SUM(f.bytes) AS bytes
+           FROM flows f
+           LEFT JOIN ip_metadata m1 ON f.src_ip = m1.ip
+           LEFT JOIN ip_metadata m2 ON f.dst_ip = m2.ip
+           WHERE f.last_seen >= ? AND last_seen <= ? AND (m1.country = ? OR m2.country = ?)
+           GROUP BY f.src_ip, f.dst_ip, f.proto""",
+        (start_ts, end_ts, code, code)
+    ).fetchall()
+    conn.close()
+
+    lan_devices = {}
+    targets = {}
+    protos = {}
+
+    for row in rows:
+        src, dst, proto, b = row["src_ip"], row["dst_ip"], row["proto"], row["bytes"]
+        if is_lan(src) and not is_lan(dst):
+            dev, peer = src, dst
+        elif is_lan(dst) and not is_lan(src):
+            dev, peer = dst, src
+        else:
+            continue
+            
+        lan_devices[dev] = lan_devices.get(dev, 0) + b
+        targets[peer] = targets.get(peer, 0) + b
+        protos[proto] = protos.get(proto, 0) + b
+
+    lan_res = [{"ip": ip, "hostname": names.get(ip, ip), "bytes": b} for ip, b in lan_devices.items()]
+    lan_res.sort(key=lambda x: x["bytes"], reverse=True)
+    
+    tgt_res = [{"ip": ip, "host": meta.get(ip, {}).get("domain") or names.get(ip, ip), "bytes": b} for ip, b in targets.items()]
+    tgt_res.sort(key=lambda x: x["bytes"], reverse=True)
+    
+    prt_res = [{"proto": p, "bytes": b} for p, b in protos.items()]
+    prt_res.sort(key=lambda x: x["bytes"], reverse=True)
+
+    return {
+        "lan_devices": lan_res[:10],
+        "targets": tgt_res[:10],
+        "protocols": prt_res[:10]
+    }
+
+
+def country_flows(code: str, range_key: str, limit: int = 100, start: int | None = None, end: int | None = None) -> dict:
+    start_ts, end_ts = get_time_bounds(range_key, start, end)
+    conn = get_conn()
+    is_lan = make_is_lan_func(conn)
+    names = _hostnames(conn)
+    meta = _ip_metadata(conn)
+
+    rows = conn.execute(
+        """SELECT f.*
+           FROM flows f
+           LEFT JOIN ip_metadata m1 ON f.src_ip = m1.ip
+           LEFT JOIN ip_metadata m2 ON f.dst_ip = m2.ip
+           WHERE f.last_seen >= ? AND last_seen <= ? AND (m1.country = ? OR m2.country = ?)
+           ORDER BY f.last_seen DESC LIMIT ?""",
+        (start_ts, end_ts, code, code, limit)
+    ).fetchall()
+    conn.close()
+
+    result = []
+    for row in rows:
+        src = row["src_ip"]
+        dst = row["dst_ip"]
+        if is_lan(src) and not is_lan(dst):
+            lan_ip = src
+            country_ip = dst
+            direction = "out"
+        elif is_lan(dst) and not is_lan(src):
+            lan_ip = dst
+            country_ip = src
+            direction = "in"
+        else:
+            lan_ip = src
+            country_ip = dst
+            direction = "out"
+
+        result.append({
+            "last_seen": row["last_seen"],
+            "lan_host": meta.get(lan_ip, {}).get("domain") or names.get(lan_ip, lan_ip),
+            "country_host": meta.get(country_ip, {}).get("domain") or names.get(country_ip, country_ip),
+            "proto": row["proto"],
+            "bytes": row["bytes"],
+            "direction": direction,
+            "app": port_label(row["dst_port"]) or port_label(row["src_port"]) or row["proto"].upper(),
+        })
+    return {"flows": result}
+
