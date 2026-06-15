@@ -72,6 +72,10 @@
       <input type="checkbox" id="hide-known" checked class="rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
       "Known Good" ausblenden
     </label>
+
+    <select id="category-filter" class="bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600">
+      <option value="">Alle Kategorien</option>
+    </select>
     
     <button id="refresh" class="bg-cyan-700/80 hover:bg-cyan-600 border border-cyan-600/50 text-white text-sm px-3 py-1 rounded backdrop-blur-sm transition-colors">Aktualisieren
     </button>
@@ -275,6 +279,8 @@ const cy = cytoscape({
         'text-rotation': 'autorotate',
       }
     },
+    { selector: 'node.category-dimmed', style: { 'opacity': 0.15 } },
+    { selector: 'edge.category-dimmed', style: { 'opacity': 0.08 } },
   ],
 });
 
@@ -287,7 +293,12 @@ cy.on('mouseover', 'node', function(e) {
   
   const country = n.data('country') ? getFlagEmoji(n.data('country')) + ' ' + n.data('country') : '';
   const isLan = n.data('is_lan') ? 'LAN Gerät' : 'Extern (' + country + ')';
-  
+
+  const d = n.data();
+  const categoryLine = (d.url_category_id !== null && d.url_category_id !== undefined)
+    ? `<div style="color: ${d.url_category_color}">🏷 ${d.url_category_name}</div>`
+    : '';
+
   const content = document.createElement('div');
   content.className = 'text-xs p-1';
   content.innerHTML = `
@@ -295,6 +306,7 @@ cy.on('mouseover', 'node', function(e) {
     <div class="font-bold text-sm mb-1 text-white">${n.data('label')}</div>
     <div class="text-slate-300 mb-1">${n.data('id')}</div>
     <div class="text-slate-400">${isLan}</div>
+    ${categoryLine}
     <div class="text-cyan-400 font-semibold mt-1">${humanBytes(n.data('bytes'))}</div>
   `;
   
@@ -364,6 +376,40 @@ function flowVisible(f) {
   return srcOk && dstOk;
 }
 
+let urlCategories = [];
+
+async function loadUrlCategories() {
+  const res = await fetch('/api/url-categories');
+  urlCategories = await res.json();
+  const select = document.getElementById('category-filter');
+  const options = ['<option value="">Alle Kategorien</option>'];
+  for (const c of urlCategories) {
+    const value = c.id === null ? 'none' : c.id;
+    options.push(`<option value="${value}">${c.name}</option>`);
+  }
+  select.innerHTML = options.join('');
+}
+
+function applyCategoryFilter() {
+  const filter = document.getElementById('category-filter').value;
+  cy.nodes().forEach(n => {
+    if (!filter) {
+      n.removeClass('category-dimmed');
+      return;
+    }
+    const catId = n.data('url_category_id');
+    const matches = filter === 'none'
+      ? (catId === null || catId === undefined)
+      : String(catId) === filter;
+    n.toggleClass('category-dimmed', !matches);
+  });
+  cy.edges().forEach(e => {
+    if (!filter) { e.removeClass('category-dimmed'); return; }
+    const dim = e.source().hasClass('category-dimmed') || e.target().hasClass('category-dimmed');
+    e.toggleClass('category-dimmed', dim);
+  });
+}
+
 function renderGraph() {
   if (!lastGraphData) return;
   const data = lastGraphData;
@@ -426,6 +472,7 @@ function renderGraph() {
     nodeDimensionsIncludeLabels: true,
     spacingFactor: 1.5
   }).run();
+  applyCategoryFilter();
 }
 
 function renderFlowsTable() {
@@ -686,6 +733,7 @@ async function refresh() {
 document.getElementById('refresh').addEventListener('click', refresh);
 document.getElementById('range').addEventListener('change', refresh);
 document.getElementById('hide-known').addEventListener('change', renderGraph);
+document.getElementById('category-filter').addEventListener('change', applyCategoryFilter);
 document.getElementById('timeseries-device').addEventListener('change', () => {
   const range = getTimeParams();
   const device = document.getElementById('timeseries-device').value;
@@ -1005,6 +1053,7 @@ document.getElementById('analyze-btn').addEventListener('click', async () => {
   observer.observe(document.getElementById('analysis-body'), { childList: true });
 });
 
+loadUrlCategories();
 refresh();
 </script>
 </body>
