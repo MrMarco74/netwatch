@@ -1,10 +1,17 @@
 import ipaddress
 import os
 import sqlite3
+import sys
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "importer"))
+from categorization_schema import ensure_categorization_schema, URL_CATEGORIES
+
 DB_PATH = Path(os.environ.get("NETWATCH_DB", "/var/lib/netwatch/flows.db"))
+
+# Synthetic category for IPs without a curated url_category_id assignment.
+UNCATEGORIZED = {"id": None, "name": "Uncategorized", "color": "#475569"}
 
 RANGES = {
     "5m": 5 * 60,
@@ -67,6 +74,8 @@ def get_conn() -> sqlite3.Connection:
                category_id INTEGER NOT NULL REFERENCES device_categories(id) ON DELETE CASCADE
            );"""
     )
+    ensure_categorization_schema(conn)
+    conn.commit()
     return conn
 
 
@@ -83,21 +92,121 @@ def get_time_bounds(range_key: str, start: int | None = None, end: int | None = 
 
 
 def _hostnames(conn: sqlite3.Connection) -> dict[str, str]:
-    return {
-        row["ip"]: row["hostname"]
-        for row in conn.execute("SELECT ip, hostname FROM hostnames")
-        if row["hostname"]
-    }
+    res = {}
+    for row in conn.execute("SELECT ip, hostname FROM hostnames"):
+        if not row["hostname"]:
+            continue
+        ip, hostname = row["ip"], row["hostname"]
+        # Sinnvolle Auflösung für "localhost" Einträge, die nicht 127.0.0.1 sind
+        if hostname == "localhost" and ip not in ("127.0.0.1", "::1"):
+            if ip.startswith("172."):
+                res[ip] = f"Docker ({ip})"
+            elif ip.startswith("192.") or ip.startswith("10."):
+                res[ip] = f"LAN Device ({ip})"
+            else:
+                res[ip] = f"Host ({ip})"
+        else:
+            res[ip] = hostname
+            
+    try:
+        # Benutzerdefinierte Namen überschreiben alles
+        for row in conn.execute("SELECT ip, hostname FROM custom_hostnames"):
+            if row["hostname"]:
+                res[row["ip"]] = row["hostname"]
+    except sqlite3.OperationalError:
+        pass
+        
+    return res
 
 def _ip_metadata(conn: sqlite3.Connection) -> dict[str, dict]:
     try:
         return {
             row["ip"]: dict(row)
-            for row in conn.execute("SELECT ip, country, asn, org, domain, threat_level, is_known_good FROM ip_metadata")
+            for row in conn.execute(
+                "SELECT ip, country, asn, org, domain, threat_level, is_known_good, switch_port, os_name, device_type, "
+                "url_category_id, url_category_source FROM ip_metadata"
+            )
         }
     except sqlite3.OperationalError:
         # Table might not exist during migration/first run
         return {}
+
+
+def _url_categories(conn):
+    """Return {id: {"id":, "name":, "color":}} for all curated categories."""
+    rows = conn.execute("SELECT id, name, color FROM url_categories").fetchall()
+    return {r[0]: {"id": r[0], "name": r[1], "color": r[2]} for r in rows}
+
+
+def _url_category_fields(meta, url_cats):
+    """Build the url_category_* fields for a graph/topology/target node.
+
+    `meta` is an ip_metadata row dict (or {} if none); `url_cats` is the
+    dict returned by _url_categories(). Falls back to UNCATEGORIZED.
+    """
+    cat_id = meta.get("url_category_id") if meta else None
+    cat = url_cats.get(cat_id, UNCATEGORIZED) if cat_id is not None else UNCATEGORIZED
+    return {
+        "url_category_id": cat["id"],
+        "url_category_name": cat["name"],
+        "url_category_color": cat["color"],
+    }
+
+
+def list_url_categories():
+    """Return all curated categories plus a synthetic 'Uncategorized' entry, for UI dropdowns."""
+    conn = get_conn()
+    cats = _url_categories(conn)
+    conn.close()
+    result = [UNCATEGORIZED]
+    for cat_id in sorted(cats):
+        result.append(cats[cat_id])
+    return result
+
+
+def ip_detail(ip):
+    """Return full metadata + category info for one IP, or None if unknown."""
+    conn = get_conn()
+    row = conn.execute(
+        "SELECT ip, country, asn, org, domain, threat_level, is_known_good, "
+        "url_category_id, url_category_source "
+        "FROM ip_metadata WHERE ip = ?",
+        (ip,),
+    ).fetchone()
+    if row is None:
+        conn.close()
+        return None
+    url_cats = _url_categories(conn)
+    conn.close()
+    meta = {
+        "ip": row[0], "country": row[1], "asn": row[2], "org": row[3],
+        "domain": row[4], "threat_level": row[5], "is_known_good": row[6],
+        "url_category_id": row[7], "url_category_source": row[8],
+    }
+    meta.update(_url_category_fields(meta, url_cats))
+    return meta
+
+
+def set_url_category(ip, category_id):
+    """Set (or clear) the manual category override for an IP.
+
+    category_id=None clears the override entirely (resumes automatic
+    classification on the next categorize_ips.py run).
+    """
+    conn = get_conn()
+    if category_id is None:
+        conn.execute(
+            "UPDATE ip_metadata SET url_category_id = NULL, url_category_source = NULL, "
+            "url_category_checked_at = NULL WHERE ip = ?",
+            (ip,),
+        )
+    else:
+        conn.execute(
+            "UPDATE ip_metadata SET url_category_id = ?, url_category_source = 'manual' WHERE ip = ?",
+            (category_id, ip),
+        )
+    conn.commit()
+    conn.close()
 
 def guess_app(port: int, domain: str | None, proto: str) -> str | None:
     if not domain:
@@ -637,6 +746,7 @@ def device_list(new_days: int = 2) -> list[dict]:
     names = _hostnames(conn)
     categories = {row["id"]: row for row in conn.execute("SELECT id, name, color FROM device_categories")}
     assignments = _device_category_assignments(conn)
+    metadata = _ip_metadata(conn)
     rows = conn.execute(
         """SELECT ip, MIN(first_seen) AS first_seen, MAX(last_seen) AS last_seen FROM (
                SELECT src_ip AS ip, first_seen, last_seen FROM flows
@@ -661,6 +771,9 @@ def device_list(new_days: int = 2) -> list[dict]:
             "category_id": cat_id,
             "category_name": cat["name"] if cat else None,
             "category_color": cat["color"] if cat else None,
+            "switch_port": metadata.get(row["ip"], {}).get("switch_port"),
+            "os_name": metadata.get(row["ip"], {}).get("os_name"),
+            "device_type": metadata.get(row["ip"], {}).get("device_type")
         })
     return sorted(devices, key=lambda d: d["first_seen"], reverse=True)
 
@@ -703,6 +816,20 @@ def set_device_category(ip: str, category_id: int | None):
                ON CONFLICT(ip) DO UPDATE SET category_id = excluded.category_id""",
             (ip, category_id),
         )
+    conn.commit()
+    conn.close()
+
+def set_device_metadata(ip: str, os_name: str | None, device_type: str | None):
+    conn = get_conn()
+    now = int(time.time())
+    conn.execute(
+        """INSERT INTO ip_metadata (ip, os_name, device_type, updated_at) VALUES (?, ?, ?, ?)
+           ON CONFLICT(ip) DO UPDATE SET 
+           os_name = excluded.os_name, 
+           device_type = excluded.device_type, 
+           updated_at = excluded.updated_at""",
+        (ip, os_name, device_type, now),
+    )
     conn.commit()
     conn.close()
 
@@ -1121,3 +1248,40 @@ def country_flows(code: str, range_key: str, limit: int = 100, start: int | None
         })
     return {"flows": result}
 
+
+def get_known_good_rules() -> list[dict]:
+    try:
+        conn = get_conn()
+        rows = conn.execute("SELECT * FROM known_good_rules ORDER BY created_at DESC").fetchall()
+        conn.close()
+        return [dict(r) for r in rows]
+    except sqlite3.OperationalError:
+        return []
+
+def add_known_good_rule(source_ip: str | None, dest_ip: str | None, dest_port: int | None, service: str | None, time_schedule: str | None, ai_suggested: int = 0) -> int:
+    conn = get_conn()
+    cur = conn.execute(
+        """INSERT INTO known_good_rules (source_ip, dest_ip, dest_port, service, time_schedule, is_active, ai_suggested, created_at)
+           VALUES (?, ?, ?, ?, ?, 1, ?, ?)""",
+        (source_ip, dest_ip, dest_port, service, time_schedule, ai_suggested, int(time.time()))
+    )
+    conn.commit()
+    rule_id = cur.lastrowid
+    conn.close()
+    return rule_id
+
+def delete_known_good_rule(rule_id: int) -> bool:
+    conn = get_conn()
+    cur = conn.execute("DELETE FROM known_good_rules WHERE id = ?", (rule_id,))
+    deleted = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return deleted
+
+def toggle_known_good_rule(rule_id: int, is_active: int) -> bool:
+    conn = get_conn()
+    cur = conn.execute("UPDATE known_good_rules SET is_active = ? WHERE id = ?", (is_active, rule_id))
+    updated = cur.rowcount > 0
+    conn.commit()
+    conn.close()
+    return updated
