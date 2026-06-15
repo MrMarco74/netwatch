@@ -7,4 +7,5 @@ User=netwatch
 Group=netwatch
 WorkingDirectory=/opt/netwatch/importer
 Environment="NETWATCH_DB=/var/lib/netwatch/flows.db"
+EnvironmentFile=-/etc/netwatch/cloudflare.env
 ExecStart=/opt/netwatch/venv/bin/python /opt/netwatch/importer/analytics.py
