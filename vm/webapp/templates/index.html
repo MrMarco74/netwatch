@@ -38,17 +38,20 @@
     </div>
     
     <nav class="flex items-center gap-1.5 flex-wrap">
-      <a href="/" class="bg-cyan-700/80 border-cyan-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
+      <a href="/" class="bg-emerald-700/80 border-emerald-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
       <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
       <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
       <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/analysis" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Analysis</a>
       <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
       <a href="/map" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
       <a href="/targets" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
       <a href="/captures" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💾 Captures</a>
-            <a href="/alerts" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🚨 Alerts</a>
+      <a href="/alerts" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🚨 Alerts</a>
       <a href="/services" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Services</a>
+      <a href="/rules" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">✅ Known Good</a>
       <a href="/clients" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">👥 Clients</a>
+      <a href="/sources" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📡 Quellen</a>
       <a href="/docs" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📖 Doku</a>
     </nav>
 
@@ -77,6 +80,9 @@
     </button>
     <button id="analyze-btn" class="bg-purple-700 hover:bg-purple-600 text-white text-sm px-3 py-1 rounded">
       🔍 Anomalie-Analyse
+    </button>
+    <button id="mitre-btn" class="bg-slate-700 hover:bg-slate-600 border border-slate-600 text-white text-sm px-3 py-1 rounded flex items-center gap-1.5">
+      🛡️ MITRE Matrix
     </button>
 
     <div id="new-devices" class="text-xs text-amber-400"></div>
@@ -189,6 +195,37 @@
         <button id="analysis-close" class="text-slate-400 hover:text-white text-lg leading-none">&times;</button>
       </div>
       <div id="analysis-body" class="p-4 overflow-y-auto text-sm leading-relaxed"></div>
+    </div>
+  </div>
+
+  <!-- ══════════════ MITRE ATT&CK Matrix Modal ══════════════ -->
+  <div id="mitre-overlay" class="hidden fixed inset-0 bg-black/80 flex items-start justify-center z-[60] p-4 overflow-y-auto">
+    <div class="bg-slate-900 border border-white/10 rounded-xl shadow-2xl w-full max-w-[98vw] my-4 flex flex-col" style="min-width:900px">
+      <div class="flex items-center justify-between px-5 py-3 border-b border-white/10 bg-slate-800/80 rounded-t-xl sticky top-0 z-10">
+        <div class="flex items-center gap-3">
+          <span class="text-xl">🛡️</span>
+          <div>
+            <h2 class="font-bold text-white text-sm tracking-wide">MITRE ATT&CK® Matrix for Enterprise</h2>
+            <p class="text-xs text-slate-400" id="mitre-subtitle">Lade Analyse…</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="flex items-center gap-2 text-xs">
+            <span class="w-3 h-3 rounded bg-red-600 inline-block"></span><span class="text-slate-300">High</span>
+            <span class="w-3 h-3 rounded bg-amber-500 inline-block ml-2"></span><span class="text-slate-300">Medium</span>
+            <span class="w-3 h-3 rounded bg-blue-500 inline-block ml-2"></span><span class="text-slate-300">Low</span>
+          </div>
+          <button id="mitre-close" class="text-slate-400 hover:text-white text-xl leading-none ml-4">&times;</button>
+        </div>
+      </div>
+      <div class="p-4 overflow-x-auto">
+        <div id="mitre-matrix" class="flex gap-2" style="min-width:max-content"></div>
+      </div>
+      <!-- Findings panel inside the matrix -->
+      <div id="mitre-findings-panel" class="hidden border-t border-white/10 px-5 py-4 bg-slate-800/60 rounded-b-xl">
+        <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Erkannte Anomalien (aus LLM-Analyse)</h3>
+        <div id="mitre-findings-list" class="space-y-2 text-sm"></div>
+      </div>
     </div>
   </div>
 
@@ -718,6 +755,254 @@ document.getElementById('analysis-close').addEventListener('click', () => {
 });
 analysisOverlay.addEventListener('click', (ev) => {
   if (ev.target === analysisOverlay) analysisOverlay.classList.add('hidden');
+});
+
+// ══════════════════════════════════════════════════════════
+//  MITRE ATT&CK Matrix
+// ══════════════════════════════════════════════════════════
+
+// Compact MITRE ATT&CK Enterprise matrix (key techniques per tactic)
+// Format: { tacticId, name, techniques: [{id, name, keywords[]}] }
+const MITRE_TACTICS = [
+  { id:'TA0043', name:'Reconnaissance', color:'#7c3aed', techniques:[
+    {id:'T1595',name:'Active Scanning',kw:['scan','nmap','port scan','port']},
+    {id:'T1592',name:'Gather Host Info',kw:['fingerprint','os detection','banner']},
+    {id:'T1589',name:'Gather Identity Info',kw:['ldap','user enum','brute']},
+    {id:'T1590',name:'Gather Network Info',kw:['dns','whois','traceroute','network info']},
+    {id:'T1596',name:'Search Open Sources',kw:['shodan','search','osint']},
+  ]},
+  { id:'TA0042', name:'Resource Development', color:'#6d28d9', techniques:[
+    {id:'T1583',name:'Acquire Infrastructure',kw:['vps','hosting','domain']},
+    {id:'T1586',name:'Compromise Accounts',kw:['credential','account take','phishing']},
+    {id:'T1588',name:'Obtain Capabilities',kw:['exploit','tool','malware download']},
+  ]},
+  { id:'TA0001', name:'Initial Access', color:'#be123c', techniques:[
+    {id:'T1190',name:'Exploit Public App',kw:['exploit','cve','vulnerability','injection','rce']},
+    {id:'T1566',name:'Phishing',kw:['phishing','spear','malicious mail']},
+    {id:'T1133',name:'External Remote Services',kw:['vpn','rdp','ssh brute','remote']},
+    {id:'T1200',name:'Hardware Additions',kw:['usb','hardware','device added']},
+    {id:'T1078',name:'Valid Accounts',kw:['valid account','credential','login','bruteforce']},
+  ]},
+  { id:'TA0002', name:'Execution', color:'#b91c1c', techniques:[
+    {id:'T1059',name:'Command & Scripting',kw:['shell','cmd','powershell','bash','script']},
+    {id:'T1106',name:'Native API',kw:['api call','syscall','winapi']},
+    {id:'T1204',name:'User Execution',kw:['user click','macro','attachment']},
+    {id:'T1047',name:'WMI',kw:['wmi','windows management']},
+    {id:'T1053',name:'Scheduled Task',kw:['cron','scheduled task','systemd timer']},
+  ]},
+  { id:'TA0003', name:'Persistence', color:'#c2410c', techniques:[
+    {id:'T1547',name:'Boot/Logon Autostart',kw:['autostart','startup','registry run','cron','systemd']},
+    {id:'T1136',name:'Create Account',kw:['new account','user created','adduser']},
+    {id:'T1505',name:'Server Software Component',kw:['webshell','web shell','backdoor']},
+    {id:'T1078',name:'Valid Accounts',kw:['valid account','legitimate credential']},
+  ]},
+  { id:'TA0004', name:'Privilege Escalation', color:'#b45309', techniques:[
+    {id:'T1548',name:'Abuse Elevation',kw:['sudo','setuid','uac bypass','privilege']},
+    {id:'T1068',name:'Exploit for Privesc',kw:['local exploit','kernel exploit','privesc']},
+    {id:'T1055',name:'Process Injection',kw:['injection','dll inject','process hollow']},
+  ]},
+  { id:'TA0005', name:'Defense Evasion', color:'#92400e', techniques:[
+    {id:'T1070',name:'Indicator Removal',kw:['log clear','delete log','cover track']},
+    {id:'T1027',name:'Obfuscated Files',kw:['obfuscat','encode','encrypt payload','base64']},
+    {id:'T1036',name:'Masquerading',kw:['masquerad','renamed','fake process']},
+    {id:'T1090',name:'Proxy',kw:['proxy','tor','vpn evasion','obfsproxy']},
+    {id:'T1562',name:'Impair Defenses',kw:['disable firewall','stop av','antivirus','defender']},
+  ]},
+  { id:'TA0006', name:'Credential Access', color:'#065f46', techniques:[
+    {id:'T1110',name:'Brute Force',kw:['brute force','bruteforce','password spray','credential stuffing']},
+    {id:'T1555',name:'Credentials from Stores',kw:['credential store','keychain','password file']},
+    {id:'T1056',name:'Input Capture',kw:['keylog','input capture','form grab']},
+    {id:'T1003',name:'OS Credential Dumping',kw:['mimikatz','credential dump','lsass','ntds']},
+    {id:'T1040',name:'Network Sniffing',kw:['sniff','pcap','wireshark','promiscuous']},
+  ]},
+  { id:'TA0007', name:'Discovery', color:'#0369a1', techniques:[
+    {id:'T1046',name:'Network Service Scan',kw:['port scan','nmap','service scan','masscan']},
+    {id:'T1083',name:'File & Dir Discovery',kw:['directory listing','file search','find ']},
+    {id:'T1018',name:'Remote System Discovery',kw:['arp scan','ping sweep','net view','host discovery']},
+    {id:'T1016',name:'System Network Config',kw:['ifconfig','ipconfig','route','dns query']},
+    {id:'T1049',name:'System Network Connections',kw:['netstat','connection list','active connection']},
+    {id:'T1057',name:'Process Discovery',kw:['process list','ps aux','tasklist']},
+  ]},
+  { id:'TA0008', name:'Lateral Movement', color:'#0c4a6e', techniques:[
+    {id:'T1021',name:'Remote Services',kw:['ssh','rdp','smb','lateral','psexec','winrm']},
+    {id:'T1080',name:'Taint Shared Content',kw:['shared folder','network share','smb write']},
+    {id:'T1534',name:'Internal Spearphishing',kw:['internal phish','internal mail']},
+    {id:'T1550',name:'Use Alternate Auth',kw:['pass the hash','pass-the-hash','pth','golden ticket','kerberos']},
+  ]},
+  { id:'TA0009', name:'Collection', color:'#164e63', techniques:[
+    {id:'T1005',name:'Data from Local System',kw:['file collect','data exfil local','sensitive file']},
+    {id:'T1039',name:'Data from Network Share',kw:['network share read','smb collect']},
+    {id:'T1041',name:'Exfil Over C2 Channel',kw:['exfil','data transfer','upload','c2 channel']},
+    {id:'T1074',name:'Data Staged',kw:['stage','archive','zip','tar','compress']},
+    {id:'T1113',name:'Screen Capture',kw:['screenshot','screen capture','rdp session']},
+  ]},
+  { id:'TA0011', name:'Command & Control', color:'#1e3a5f', techniques:[
+    {id:'T1071',name:'App Layer Protocol',kw:['http c2','dns tunnel','https beacon','c2','command and control','beacon']},
+    {id:'T1090',name:'Proxy',kw:['proxy','socks','reverse proxy','c2 proxy']},
+    {id:'T1095',name:'Non-App Layer Protocol',kw:['icmp tunnel','raw socket','non-standard']},
+    {id:'T1572',name:'Protocol Tunneling',kw:['tunnel','dns tunnel','ssh tunnel','icmp tunnel']},
+    {id:'T1105',name:'Ingress Tool Transfer',kw:['download','wget','curl','tool transfer','dropper']},
+    {id:'T1219',name:'Remote Access Software',kw:['teamviewer','anydesk','remote access','rat ']},
+  ]},
+  { id:'TA0010', name:'Exfiltration', color:'#312e81', techniques:[
+    {id:'T1041',name:'Exfil Over C2',kw:['exfiltration','data leak','exfil']},
+    {id:'T1048',name:'Exfil Over Alt Protocol',kw:['dns exfil','icmp exfil','ftp exfil']},
+    {id:'T1567',name:'Exfil to Cloud',kw:['dropbox','gdrive','onedrive','cloud upload','s3']},
+    {id:'T1029',name:'Scheduled Transfer',kw:['scheduled upload','nightly transfer','cron upload']},
+  ]},
+  { id:'TA0040', name:'Impact', color:'#4c1d95', techniques:[
+    {id:'T1486',name:'Data Encrypted (Ransom)',kw:['ransomware','encrypt file','ransom']},
+    {id:'T1489',name:'Service Stop',kw:['service stop','kill process','shutdown']},
+    {id:'T1491',name:'Defacement',kw:['defac','web defac','replace content']},
+    {id:'T1499',name:'Resource Hijacking',kw:['cryptominer','mining','high cpu','resource hijack']},
+    {id:'T1498',name:'Network DoS',kw:['dos','ddos','flood','syn flood']},
+  ]},
+];
+
+// Map findings to MITRE techniques by keyword matching
+function mapFindingsToMitre(findings) {
+  // Returns: Map<techniqueId, {finding, severity}[]>
+  const hits = new Map();
+  for (const f of findings) {
+    const text = (f.title + ' ' + f.description).toLowerCase();
+    for (const tactic of MITRE_TACTICS) {
+      for (const tech of tactic.techniques) {
+        for (const kw of tech.kw) {
+          if (text.includes(kw)) {
+            if (!hits.has(tech.id)) hits.set(tech.id, []);
+            hits.get(tech.id).push({ finding: f, severity: f.severity });
+            break; // only count once per technique per finding
+          }
+        }
+      }
+    }
+  }
+  return hits;
+}
+
+function severityColor(sev) {
+  if (sev === 'high') return '#dc2626';
+  if (sev === 'medium') return '#f59e0b';
+  return '#3b82f6';
+}
+function severityBg(sev) {
+  if (sev === 'high') return 'bg-red-700/70 border-red-500 text-red-100';
+  if (sev === 'medium') return 'bg-amber-700/70 border-amber-500 text-amber-100';
+  return 'bg-blue-800/70 border-blue-500 text-blue-100';
+}
+
+function renderMitreMatrix(findings) {
+  const hits = mapFindingsToMitre(findings || []);
+  const container = document.getElementById('mitre-matrix');
+  container.innerHTML = '';
+
+  for (const tactic of MITRE_TACTICS) {
+    const col = document.createElement('div');
+    col.className = 'flex flex-col gap-1';
+    col.style.minWidth = '110px';
+
+    // Tactic header
+    const header = document.createElement('div');
+    header.className = 'text-[10px] font-bold text-center rounded px-1 py-1.5 uppercase tracking-wider';
+    header.style.backgroundColor = tactic.color + '44';
+    header.style.borderBottom = `2px solid ${tactic.color}`;
+    header.style.color = '#e2e8f0';
+    header.textContent = tactic.name;
+    col.appendChild(header);
+
+    // Techniques
+    for (const tech of tactic.techniques) {
+      const cell = document.createElement('div');
+      const techHits = hits.get(tech.id) || [];
+      const topSeverity = techHits.length ? techHits.reduce((a, b) => {
+        const order = ['high','medium','low'];
+        return order.indexOf(a.severity) < order.indexOf(b.severity) ? a : b;
+      }).severity : null;
+
+      if (topSeverity) {
+        cell.className = 'rounded px-1.5 py-1.5 text-[10px] font-bold border cursor-pointer transition-all hover:brightness-125 hover:scale-105';
+        cell.style.backgroundColor = severityColor(topSeverity) + 'aa';
+        cell.style.borderColor = severityColor(topSeverity);
+        cell.style.color = '#fff';
+        cell.title = techHits.map(h => `[${h.severity.toUpperCase()}] ${h.finding.title}: ${h.finding.description}`).join('\n\n');
+      } else {
+        cell.className = 'rounded px-1.5 py-1.5 text-[10px] border border-transparent text-slate-500 hover:border-slate-600 hover:text-slate-300 cursor-default transition-colors';
+      }
+
+      cell.innerHTML = `<div class="text-[9px] font-mono opacity-60">${tech.id}</div><div>${escapeHtml(tech.name)}</div>`;
+      col.appendChild(cell);
+    }
+    container.appendChild(col);
+  }
+
+  // Update subtitle
+  const hitCount = hits.size;
+  const doc = document.getElementById('mitre-subtitle');
+  if (findings && findings.length > 0) {
+    doc.textContent = `${hitCount} Technik${hitCount !== 1 ? 'en' : ''} mit Treffern · ${findings.length} Finding${findings.length !== 1 ? 's' : ''} aus LLM-Analyse`;
+  } else {
+    doc.textContent = 'Keine LLM-Analyse verfügbar — zeige Referenz-Matrix';
+  }
+
+  // Render findings panel
+  const panel = document.getElementById('mitre-findings-panel');
+  const list = document.getElementById('mitre-findings-list');
+  if (findings && findings.length > 0) {
+    list.innerHTML = findings.map(f => {
+      const style = severityBg(f.severity);
+      return `<div class="border rounded p-2.5 ${style}">
+        <div class="flex items-center justify-between mb-1">
+          <span class="font-bold">${escapeHtml(f.title)}</span>
+          <span class="text-[10px] uppercase tracking-wide px-2 py-0.5 rounded border ${style}">${f.severity.toUpperCase()}</span>
+        </div>
+        <div class="text-xs opacity-80">${escapeHtml(f.description)}</div>
+      </div>`;
+    }).join('');
+    panel.classList.remove('hidden');
+  } else {
+    panel.classList.add('hidden');
+  }
+}
+
+// Store last analysis findings for re-use
+let lastAnalysisFindings = null;
+
+// Patch the existing analyzeBtn click to also update MITRE
+const originalAnalyzeClick = analyzeBtn.onclick;
+analyzeBtn.addEventListener('click', async () => {
+  // findings get set via event after original handler runs
+});
+
+// Override renderAnalysis to also capture findings
+const _origRenderAnalysis = renderAnalysis;
+window.renderAnalysis = function(data) {
+  lastAnalysisFindings = data.findings || [];
+  return _origRenderAnalysis(data);
+};
+
+// Mitre button
+const mitreBtn = document.getElementById('mitre-btn');
+const mitreOverlay = document.getElementById('mitre-overlay');
+mitreBtn.addEventListener('click', () => {
+  renderMitreMatrix(lastAnalysisFindings);
+  mitreOverlay.classList.remove('hidden');
+});
+document.getElementById('mitre-close').addEventListener('click', () => mitreOverlay.classList.add('hidden'));
+mitreOverlay.addEventListener('click', ev => { if (ev.target === mitreOverlay) mitreOverlay.classList.add('hidden'); });
+
+// Also show the MITRE matrix automatically after analysis completes
+const origAnalyzeBtnListener = analyzeBtn;
+document.getElementById('analyze-btn').addEventListener('click', async () => {
+  // We wait for the analysis to complete by watching the body update
+  const observer = new MutationObserver(() => {
+    if (lastAnalysisFindings !== null) {
+      // Don't auto-open MITRE, just update the button state
+      mitreBtn.classList.add('ring-2', 'ring-purple-500');
+      setTimeout(() => mitreBtn.classList.remove('ring-2', 'ring-purple-500'), 3000);
+      observer.disconnect();
+    }
+  });
+  observer.observe(document.getElementById('analysis-body'), { childList: true });
 });
 
 refresh();

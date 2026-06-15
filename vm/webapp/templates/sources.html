@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Watcher — Datenquellen</title>
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/common.js"></script>
+</head>
+<body class="bg-slate-950 bg-gradient-to-br from-slate-950 via-[#0f172a] to-cyan-950/30 text-slate-200 h-screen flex flex-col font-sans">
+
+    <header class="flex flex-wrap items-center gap-4 px-4 py-3 border-b border-white/10 bg-slate-900/60 backdrop-blur-md shadow-lg z-10 sticky top-0">
+    <div class="flex items-center gap-3">
+      <h1 class="text-lg font-semibold text-white tracking-wide">Network Watcher</h1>
+      <span class="text-[10px] text-cyan-400 font-mono bg-cyan-950/50 px-1.5 py-0.5 rounded border border-cyan-800/50">v2.0</span>
+    </div>
+
+    <nav class="flex items-center gap-1.5 flex-wrap">
+      <a href="/" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
+      <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
+      <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
+      <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/analysis" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Analysis</a>
+      <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
+      <a href="/map" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
+      <a href="/targets" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
+      <a href="/captures" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💾 Captures</a>
+      <a href="/alerts" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🚨 Alerts</a>
+      <a href="/services" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Services</a>
+      <a href="/clients" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">👥 Clients</a>
+      <a href="/sources" class="bg-cyan-700/80 border-cyan-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">📡 Quellen</a>
+      <a href="/docs" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📖 Doku</a>
+    </nav>
+
+    <div class="ml-auto flex items-center gap-3">
+      <button id="refresh" class="bg-cyan-700/80 hover:bg-cyan-600 border border-cyan-600/50 text-white text-sm px-3 py-1 rounded backdrop-blur-sm transition-colors">Aktualisieren</button>
+    </div>
+  </header>
+
+  <main class="flex-1 overflow-y-auto p-4 md:p-8 z-0 relative">
+    <div class="w-[80%] max-w-none mx-auto bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl shadow-2xl overflow-hidden">
+      <div class="p-6 border-b border-white/10 bg-slate-800/50">
+        <h2 class="text-xl font-bold text-white">Datenquellen &amp; Sync-Status</h2>
+        <p class="text-sm text-slate-400 mt-1">Status aller externen Feeds, von denen Network Watcher Daten bezieht (Bedrohungslisten, Domain-Reputationen, Kategorisierung, ...).</p>
+      </div>
+
+      <table class="w-full text-sm">
+        <thead class="bg-slate-800/80 text-slate-300 text-xs uppercase tracking-wider">
+          <tr>
+            <th class="text-left px-6 py-3">Quelle</th>
+            <th class="text-center px-6 py-3">Status</th>
+            <th class="text-left px-6 py-3">Letzter Lauf</th>
+            <th class="text-left px-6 py-3">Letzter Erfolg</th>
+            <th class="text-right px-6 py-3">Datensätze</th>
+            <th class="text-left px-6 py-3">Intervall</th>
+            <th class="text-left px-6 py-3">Meldung</th>
+          </tr>
+        </thead>
+        <tbody id="sources-body">
+          <tr><td colspan="7" class="text-center py-8 text-slate-500">Lade...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+
+<script>
+const STATUS_BADGES = {
+  ok: '🟢 OK',
+  stale: '🟡 Veraltet',
+  error: '🔴 Fehler',
+  static: 'ℹ️ Statisch',
+};
+
+function formatTimestamp(ts) {
+  if (ts === null || ts === undefined) return '—';
+  return new Date(ts * 1000).toLocaleString('de-DE');
+}
+
+function formatInterval(seconds) {
+  if (!seconds) return '—';
+  if (seconds % 86400 === 0) return (seconds / 86400) + ' Tag(e)';
+  if (seconds % 3600 === 0) return (seconds / 3600) + ' Std';
+  if (seconds % 60 === 0) return (seconds / 60) + ' Min';
+  return seconds + ' Sek';
+}
+
+async function loadSources() {
+  const tbody = document.getElementById('sources-body');
+  tbody.innerHTML = '<tr><td colspan="7" class="text-center py-8 text-slate-500">Lade...</td></tr>';
+  try {
+    const res = await fetch('/api/sources');
+    const sources = await res.json();
+    if (sources.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="7" class="text-center py-8 text-slate-500">Keine Quellen konfiguriert.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = sources.map(s => `
+      <tr class="border-b border-slate-700/50 hover:bg-slate-700/30 transition-colors">
+        <td class="px-6 py-3 font-medium text-white">${s.label}</td>
+        <td class="px-6 py-3 text-center">${STATUS_BADGES[s.status] || s.status}</td>
+        <td class="px-6 py-3 text-slate-400 whitespace-nowrap">${formatTimestamp(s.last_run)}</td>
+        <td class="px-6 py-3 text-slate-400 whitespace-nowrap">${formatTimestamp(s.last_success)}</td>
+        <td class="px-6 py-3 text-right text-cyan-400 font-mono">${s.record_count !== null && s.record_count !== undefined ? s.record_count.toLocaleString() : '—'}</td>
+        <td class="px-6 py-3 text-slate-400 whitespace-nowrap">${formatInterval(s.interval_seconds)}</td>
+        <td class="px-6 py-3 text-slate-400">${s.message || ''}</td>
+      </tr>
+    `).join('');
+  } catch (e) {
+    tbody.innerHTML = `<tr><td colspan="7" class="text-center py-8 text-red-400">Fehler: ${e}</td></tr>`;
+  }
+}
+
+document.getElementById('refresh').addEventListener('click', loadSources);
+
+loadSources();
+</script>
+</body>
+</html>

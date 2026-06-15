@@ -64,11 +64,9 @@ sources = r.json()
 assert any(s["name"] == "geoip" for s in sources)
 
 # GET /sources page
-# NOTE: sources.html does not exist yet (created in Task 14). This assertion
-# is temporarily disabled here and must be re-enabled as part of Task 14.
-# r = client.get("/sources")
-# assert r.status_code == 200
-# assert "text/html" in r.headers["content-type"]
+r = client.get("/sources")
+assert r.status_code == 200
+assert "text/html" in r.headers["content-type"]
 
 os.unlink(db_path)
 print("OK")

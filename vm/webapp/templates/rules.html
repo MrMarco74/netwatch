@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Watcher — Known Good Rules</title>
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/common.js"></script>
+</head>
+<body class="bg-slate-950 bg-gradient-to-br from-slate-950 via-[#0f172a] to-slate-900 text-slate-200 h-screen flex flex-col font-sans overflow-hidden">
+
+    <header class="flex flex-wrap items-center gap-4 px-4 py-3 border-b border-white/10 bg-slate-900/60 backdrop-blur-md shadow-lg z-10 sticky top-0">
+    <div class="flex items-center gap-3">
+      <h1 class="text-lg font-semibold text-white tracking-wide">Network Watcher</h1>
+    </div>
+    
+    <nav class="flex items-center gap-1.5 flex-wrap">
+      <a href="/" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
+      <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
+      <a href="/services" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Services</a>
+      <a href="/rules" class="bg-emerald-700/80 border-emerald-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">✅ Known Good</a>
+      <a href="/sources" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📡 Quellen</a>
+      <a href="/docs" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📖 Doku</a>
+    </nav>
+    </header>
+
+    <main class="flex-1 p-6 overflow-y-auto">
+        <div class="w-[80%] max-w-[95%] mx-auto space-y-6">
+            <div>
+                <h2 class="text-2xl font-bold text-white mb-2 flex items-center gap-2">
+                    <span class="text-emerald-500">✅</span> Known Good Baseline
+                </h2>
+                <p class="text-slate-400 text-sm">Hier verwaltest du Regeln, die bestimmen, welcher Traffic als "normal" (Known Good) angesehen wird und somit von der KI-Analyse ignoriert wird, um Rauschen zu reduzieren.</p>
+            </div>
+
+            <!-- Add Form -->
+            <div class="bg-slate-900 border border-slate-700 rounded-xl p-4 shadow-lg">
+                <h3 class="text-lg font-medium text-white mb-4">Neue Regel hinzufügen</h3>
+                <form id="add-rule-form" class="flex flex-wrap gap-4 items-end" onsubmit="addRule(event)">
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">Source IP</label>
+                        <input type="text" id="r_src" placeholder="192.168.10.x" class="bg-slate-800 border border-slate-700 rounded px-3 py-1.5 text-sm w-36">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">Dest IP</label>
+                        <input type="text" id="r_dst" placeholder="1.1.1.1" class="bg-slate-800 border border-slate-700 rounded px-3 py-1.5 text-sm w-36">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">Dest Port</label>
+                        <input type="number" id="r_port" placeholder="443" class="bg-slate-800 border border-slate-700 rounded px-3 py-1.5 text-sm w-24">
+                    </div>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">Service (Protokoll)</label>
+                        <input type="text" id="r_svc" placeholder="HTTPS" class="bg-slate-800 border border-slate-700 rounded px-3 py-1.5 text-sm w-28">
+                    </div>
+                    <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white rounded px-4 py-1.5 text-sm transition-colors">
+                        Hinzufügen
+                    </button>
+                </form>
+            </div>
+
+            <!-- Rules Table -->
+            <div class="bg-slate-900 border border-slate-700 rounded-xl overflow-hidden shadow-lg">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="bg-slate-800 border-b border-slate-700 text-xs uppercase tracking-wider text-slate-400">
+                            <th class="p-3">Status</th>
+                            <th class="p-3">Quelle</th>
+                            <th class="p-3">Ziel</th>
+                            <th class="p-3">Port</th>
+                            <th class="p-3">Service</th>
+                            <th class="p-3">Herkunft</th>
+                            <th class="p-3">Erstellt am</th>
+                            <th class="p-3 text-right">Aktionen</th>
+                        </tr>
+                    </thead>
+                    <tbody id="rules-body" class="text-sm">
+                        <!-- Dynamically populated -->
+                    </tbody>
+                </table>
+                <div id="no-rules" class="hidden text-center py-10 text-slate-500">
+                    Keine Regeln vorhanden.
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        async function loadRules() {
+            try {
+                const res = await fetch('/api/rules');
+                const rules = await res.json();
+                const tbody = document.getElementById('rules-body');
+                const noR = document.getElementById('no-rules');
+                
+                if (rules.length === 0) {
+                    tbody.innerHTML = '';
+                    noR.classList.remove('hidden');
+                    return;
+                }
+                noR.classList.add('hidden');
+                
+                tbody.innerHTML = rules.map(r => {
+                    const d = new Date(r.created_at * 1000).toLocaleString('de-DE');
+                    const isActive = r.is_active === 1;
+                    const isAi = r.ai_suggested === 1;
+                    
+                    let statusBadge = '';
+                    if (isActive) {
+                        statusBadge = '<span class="text-xs px-2 py-0.5 rounded border border-emerald-700 text-emerald-300 bg-emerald-950/50">Aktiv</span>';
+                    } else if (isAi) {
+                        statusBadge = '<span class="text-xs px-2 py-0.5 rounded border border-amber-700 text-amber-300 bg-amber-950/50">KI Vorschlag</span>';
+                    } else {
+                        statusBadge = '<span class="text-xs px-2 py-0.5 rounded border border-slate-700 text-slate-300 bg-slate-900/50">Inaktiv</span>';
+                    }
+                    
+                    let actions = '';
+                    if (isAi && !isActive) {
+                        actions = `
+                            <button onclick="toggleRule(${r.id}, 1)" class="text-emerald-400 hover:underline mr-3">Approve</button>
+                            <button onclick="deleteRule(${r.id})" class="text-rose-400 hover:underline">Reject</button>
+                        `;
+                    } else {
+                        actions = `
+                            <button onclick="toggleRule(${r.id}, ${isActive ? 0 : 1})" class="text-slate-400 hover:underline mr-3">${isActive ? 'Deaktivieren' : 'Aktivieren'}</button>
+                            <button onclick="deleteRule(${r.id})" class="text-rose-400 hover:underline">Löschen</button>
+                        `;
+                    }
+
+                    return `
+                    <tr class="border-b border-slate-800 hover:bg-slate-800/50 transition-colors">
+                        <td class="p-3">${statusBadge}</td>
+                        <td class="p-3 font-mono text-xs text-cyan-400">${r.source_ip || '*'}</td>
+                        <td class="p-3 font-mono text-xs text-emerald-400">${r.dest_ip || '*'}</td>
+                        <td class="p-3 font-mono text-xs">${r.dest_port || '*'}</td>
+                        <td class="p-3 text-slate-300">${r.service || '*'}</td>
+                        <td class="p-3 text-xs text-slate-400">${isAi ? 'KI / System' : 'Manuell'}</td>
+                        <td class="p-3 text-xs text-slate-500">${d}</td>
+                        <td class="p-3 text-right text-xs">${actions}</td>
+                    </tr>
+                    `;
+                }).join('');
+            } catch (err) {
+                console.error(err);
+            }
+        }
+        
+        async function addRule(e) {
+            e.preventDefault();
+            const payload = {
+                source_ip: document.getElementById('r_src').value || null,
+                dest_ip: document.getElementById('r_dst').value || null,
+                dest_port: document.getElementById('r_port').value ? parseInt(document.getElementById('r_port').value) : null,
+                service: document.getElementById('r_svc').value || null
+            };
+            await fetch('/api/rules', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(payload)
+            });
+            document.getElementById('add-rule-form').reset();
+            loadRules();
+        }
+
+        async function toggleRule(id, state) {
+            await fetch(`/api/rules/${id}/toggle?is_active=${state}`, { method: 'POST' });
+            loadRules();
+        }
+
+        async function deleteRule(id) {
+            if(!confirm("Regel wirklich löschen?")) return;
+            await fetch(`/api/rules/${id}`, { method: 'DELETE' });
+            loadRules();
+        }
+        
+        loadRules();
+    </script>
+</body>
+</html>

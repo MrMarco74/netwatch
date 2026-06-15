@@ -19,6 +19,7 @@
       <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
       <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
       <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/analysis" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Analysis</a>
       <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
       <a href="/map" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
       <a href="/targets" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
@@ -26,12 +27,13 @@
       <a href="/alerts" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🚨 Alerts</a>
       <a href="/services" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Services</a>
       <a href="/clients" class="bg-cyan-700/80 border-cyan-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">👥 Clients</a>
+      <a href="/sources" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📡 Quellen</a>
       <a href="/docs" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📖 Doku</a>
     </nav>
     </header>
 
     <main class="flex-1 p-6 overflow-y-auto">
-        <div class="max-w-6xl mx-auto space-y-6">
+        <div class="w-[80%] max-w-[95%] mx-auto space-y-6">
             <div>
                 <h2 class="text-2xl font-bold text-white mb-2 flex items-center gap-2">
                     <span class="text-cyan-500">👥</span> Clients &amp; Kategorien
@@ -67,20 +69,25 @@
                         <option value="none">– Ohne Kategorie –</option>
                     </select>
                 </div>
-                <table class="w-full text-left border-collapse">
-                    <thead>
-                        <tr class="bg-slate-800 border-b border-slate-700 text-xs uppercase tracking-wider text-slate-400">
-                            <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="hostname">Client<span class="sort-arrow"></span></th>
-                            <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="ip">IP-Adresse<span class="sort-arrow"></span></th>
-                            <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="first_seen">Zuerst gesehen<span class="sort-arrow"></span></th>
-                            <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="last_seen">Zuletzt gesehen<span class="sort-arrow"></span></th>
-                            <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="category_name">Kategorie<span class="sort-arrow"></span></th>
-                        </tr>
-                    </thead>
-                    <tbody id="clients-body" class="text-sm">
-                        <!-- Dynamically populated -->
-                    </tbody>
-                </table>
+                <div class="overflow-x-auto w-full">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-800 border-b border-slate-700 text-xs uppercase tracking-wider text-slate-400">
+                                <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="hostname">Client<span class="sort-arrow"></span></th>
+                                <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="ip">IP-Adresse<span class="sort-arrow"></span></th>
+                                <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="os_name">OS<span class="sort-arrow"></span></th>
+                                <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="device_type">Typ<span class="sort-arrow"></span></th>
+                                <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="switch_port">Switch Port<span class="sort-arrow"></span></th>
+                                <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="first_seen">Zuerst gesehen<span class="sort-arrow"></span></th>
+                                <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="last_seen">Zuletzt gesehen<span class="sort-arrow"></span></th>
+                                <th class="p-3 cursor-pointer hover:text-white select-none" data-sort="category_name">Kategorie<span class="sort-arrow"></span></th>
+                            </tr>
+                        </thead>
+                        <tbody id="clients-body" class="text-sm">
+                            <!-- Dynamically populated -->
+                        </tbody>
+                    </table>
+                </div>
                 <div id="no-clients" class="hidden text-center py-10 text-slate-500">
                     Keine Clients gefunden.
                 </div>
@@ -187,6 +194,18 @@
                         va = a.category_name || '';
                         vb = b.category_name || '';
                         break;
+                    case 'os_name':
+                        va = a.os_name || '';
+                        vb = b.os_name || '';
+                        break;
+                    case 'device_type':
+                        va = a.device_type || '';
+                        vb = b.device_type || '';
+                        break;
+                    case 'switch_port':
+                        va = a.switch_port || '';
+                        vb = b.switch_port || '';
+                        break;
                     default:
                         va = (a.hostname || '').toLowerCase();
                         vb = (b.hostname || '').toLowerCase();
@@ -217,10 +236,14 @@
                     : '';
                 return `
                 <tr class="border-b border-slate-800 hover:bg-slate-800/50 transition-colors">
-                    <td class="p-3 font-medium text-slate-200">
+                    <td class="p-3 font-medium text-slate-200 flex items-center gap-2">
                         <a href="/client?ip=${c.ip}" class="hover:underline hover:text-cyan-400">${escapeHtml(c.hostname)}</a>${newBadge}
+                        <a href="/analysis?ip=${c.ip}" title="Deep Analysis" class="text-[10px] bg-pink-900/40 text-pink-400 hover:text-white hover:bg-pink-700 px-1.5 py-0.5 rounded border border-pink-700/50 transition-colors">🔍</a>
                     </td>
                     <td class="p-3 font-mono text-xs text-cyan-400">${c.ip}</td>
+                    <td class="p-3 whitespace-nowrap text-xs text-slate-300 editable-meta hover:bg-slate-700/50 outline-none rounded cursor-text" data-ip="${c.ip}" data-field="os_name" contenteditable="true" spellcheck="false" title="Klicken zum Bearbeiten">${c.os_name ? escapeHtml(c.os_name) : ''}</td>
+                    <td class="p-3 whitespace-nowrap text-xs text-indigo-400 editable-meta hover:bg-slate-700/50 outline-none rounded cursor-text" data-ip="${c.ip}" data-field="device_type" contenteditable="true" spellcheck="false" title="Klicken zum Bearbeiten">${c.device_type ? escapeHtml(c.device_type) : ''}</td>
+                    <td class="p-3 whitespace-nowrap text-xs text-amber-500 font-mono">${c.switch_port ? escapeHtml(c.switch_port) : '<span class="text-slate-600">—</span>'}</td>
                     <td class="p-3 whitespace-nowrap text-xs text-slate-500">${fdate}</td>
                     <td class="p-3 whitespace-nowrap text-xs text-slate-300">${ldate}</td>
                     <td class="p-3">
@@ -234,6 +257,34 @@
 
             tbody.querySelectorAll('.category-select').forEach(sel => {
                 sel.addEventListener('change', () => assignCategory(sel.dataset.ip, sel.value));
+            });
+            tbody.querySelectorAll('.editable-meta').forEach(el => {
+                el.addEventListener('keydown', (e) => {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        el.blur();
+                    }
+                });
+                el.addEventListener('blur', () => {
+                    const ip = el.dataset.ip;
+                    const field = el.dataset.field;
+                    const val = el.innerText.trim();
+                    const c = allClients.find(x => x.ip === ip);
+                    if (c && (c[field] || '') !== val) {
+                        c[field] = val;
+                        updateMetadata(ip);
+                    }
+                });
+            });
+        }
+
+        async function updateMetadata(ip) {
+            const c = allClients.find(x => x.ip === ip);
+            if (!c) return;
+            await fetch(`/api/devices/${ip}/metadata`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ os_name: c.os_name || null, device_type: c.device_type || null })
             });
         }
 

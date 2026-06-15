@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Watcher — Deep Analysis</title>
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/common.js"></script>
+<script src="/static/capture_modal.js"></script>
+<style>
+  .term-output {
+    background-color: #0f172a;
+    color: #38bdf8;
+    font-family: 'Courier New', Courier, monospace;
+    white-space: pre-wrap;
+    padding: 1rem;
+    border-radius: 0.5rem;
+    border: 1px solid #1e293b;
+    max-height: 400px;
+    overflow-y: auto;
+    font-size: 0.85rem;
+  }
+</style>
+</head>
+<body class="bg-slate-950 bg-gradient-to-br from-slate-950 via-[#0f172a] to-slate-900 text-slate-200 h-screen flex flex-col font-sans overflow-hidden">
+
+  <header class="flex flex-wrap items-center gap-4 px-4 py-3 border-b border-white/10 bg-slate-900/60 backdrop-blur-md shadow-lg z-10 sticky top-0">
+    <div class="flex items-center gap-3">
+      <h1 class="text-lg font-semibold text-white tracking-wide">Network Watcher</h1>
+      <span class="text-[10px] text-pink-400 font-mono bg-pink-950/50 px-1.5 py-0.5 rounded border border-pink-800/50">Analysis</span>
+    </div>
+    
+    <nav class="flex items-center gap-1.5 flex-wrap">
+      <a href="/" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
+      <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
+      <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
+      <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/analysis" class="bg-pink-700/80 border-pink-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">🔍 Analysis</a>
+      <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
+      <a href="/clients" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">👥 Clients</a>
+      <a href="/sources" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📡 Quellen</a>
+    </nav>
+
+    <div class="ml-auto flex items-center gap-3 flex-wrap">
+      <select id="device-select" class="bg-indigo-900 text-indigo-100 font-bold rounded px-2 py-1 text-sm border border-indigo-700 shadow-inner">
+        <option value="">Lade Geräte...</option>
+      </select>
+    </div>
+  </header>
+
+  <main class="flex-1 overflow-y-auto p-6 space-y-6">
+    <div class="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+      
+      <!-- Device Info & Metadata -->
+      <div class="bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl shadow-xl p-5 flex flex-col h-full">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+            <span>ℹ️</span> Geräte Info
+          </h3>
+          <button id="btn-mac" class="text-xs bg-slate-800 hover:bg-slate-700 border border-slate-600 px-2 py-1 rounded text-slate-300">MAC suchen</button>
+        </div>
+        
+        <div class="space-y-4 flex-1">
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">IP-Adresse</label>
+            <div id="info-ip" class="font-mono text-lg text-white font-bold">...</div>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">Hostname</label>
+            <div id="info-hostname" class="text-slate-300">...</div>
+          </div>
+          <div>
+            <label class="block text-xs text-slate-500 mb-1">MAC-Adresse</label>
+            <div class="flex gap-2 items-center">
+              <div id="info-mac" class="font-mono text-sm text-yellow-400 font-bold">Unbekannt</div>
+              <button id="btn-wol" class="hidden text-[10px] bg-green-600/50 hover:bg-green-600 text-white px-2 py-0.5 rounded border border-green-500">Wake-on-LAN</button>
+            </div>
+          </div>
+          
+          <hr class="border-slate-800">
+          
+          <h4 class="text-xs font-bold text-slate-400 mt-2 mb-2">Metadaten anpassen</h4>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">OS / Vendor</label>
+              <input type="text" id="edit-os" class="w-full bg-slate-800 text-sm text-slate-200 border border-slate-700 rounded px-2 py-1 focus:border-cyan-500 outline-none">
+            </div>
+            <div>
+              <label class="block text-xs text-slate-500 mb-1">Gerätetyp</label>
+              <input type="text" id="edit-type" class="w-full bg-slate-800 text-sm text-slate-200 border border-slate-700 rounded px-2 py-1 focus:border-cyan-500 outline-none">
+            </div>
+          </div>
+          <div class="mt-2">
+            <label class="block text-xs text-slate-500 mb-1">Kategorie</label>
+            <select id="edit-category" class="w-full bg-slate-800 text-sm text-slate-200 border border-slate-700 rounded px-2 py-1 focus:border-cyan-500 outline-none">
+              <option value="">Keine Kategorie</option>
+            </select>
+          </div>
+          <button id="btn-save-meta" class="w-full mt-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold py-1.5 rounded transition-colors shadow-lg">Speichern</button>
+        </div>
+      </div>
+      
+      <!-- Ping / Reachability -->
+      <div class="bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl shadow-xl p-5 flex flex-col h-full">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+            <span>📡</span> Erreichbarkeit (Ping)
+          </h3>
+          <button id="btn-ping" class="bg-cyan-700 hover:bg-cyan-600 text-white text-xs px-3 py-1 rounded shadow transition-colors">Start</button>
+        </div>
+        <div id="ping-out" class="term-output flex-1 h-48 overflow-y-auto">Klicke "Start" um das Gerät anzupingen...</div>
+      </div>
+      
+      <!-- Actions (PCAP, etc) -->
+      <div class="bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl shadow-xl p-5 flex flex-col h-full">
+        <h3 class="text-sm font-bold text-slate-300 uppercase tracking-wider mb-4 flex items-center gap-2">
+          <span>🛠️</span> Weitere Aktionen
+        </h3>
+        
+        <div class="space-y-4">
+          <div class="p-3 border border-red-900/50 bg-red-950/20 rounded-lg">
+            <h4 class="text-red-400 font-bold text-sm mb-1">PCAP Recording</h4>
+            <p class="text-xs text-slate-400 mb-3">Zeichne alle Netzwerkpakete für diese IP auf. Die Aufzeichnung steht anschließend im Captures-Menü zum Download bereit.</p>
+            <button onclick="const d = document.getElementById('device-select').value; if(d) openCaptureModal(d, false);" class="bg-red-700 hover:bg-red-600 text-white text-xs px-3 py-1.5 rounded w-full shadow-lg transition-colors font-bold">🔴 Start PCAP</button>
+          </div>
+          
+          <div class="p-3 border border-slate-800 bg-slate-800/20 rounded-lg">
+            <h4 class="text-indigo-400 font-bold text-sm mb-1">Client Drilldown</h4>
+            <p class="text-xs text-slate-400 mb-3">Historische Daten, Top-Ziele und Timeseries-Charts anzeigen.</p>
+            <a id="btn-drilldown" href="/client" class="block text-center bg-indigo-700 hover:bg-indigo-600 text-white text-xs px-3 py-1.5 rounded w-full shadow-lg transition-colors font-bold">📊 Historie ansehen</a>
+          </div>
+        </div>
+      </div>
+      
+      <!-- Nmap Scan -->
+      <div class="lg:col-span-2 xl:col-span-3 bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl shadow-xl p-5">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2">
+            <span>🔍</span> Nmap Port & Service Scan
+          </h3>
+          <button id="btn-nmap" class="bg-pink-700 hover:bg-pink-600 text-white text-xs px-4 py-1.5 rounded shadow-lg transition-colors font-bold flex items-center gap-2">
+            <span id="nmap-spinner" class="hidden animate-spin h-3 w-3 border-2 border-white rounded-full border-t-transparent"></span>
+            Scan Starten
+          </button>
+        </div>
+        <p class="text-xs text-slate-400 mb-3">Ein aktiver Fast-Scan (`nmap -F -sV`) ermittelt offene Ports und darauf laufende Dienste. Dies kann je nach Gerät einige Sekunden bis Minuten dauern.</p>
+        <div id="nmap-out" class="term-output min-h-[250px]">Klicke "Scan Starten" um die Analyse zu beginnen...</div>
+      </div>
+
+    </div>
+  </main>
+
+<script>
+let devicesData = [];
+let categoriesData = [];
+
+async function init() {
+  // Load categories
+  const catRes = await fetch('/api/categories');
+  const catJson = await catRes.json();
+  categoriesData = catJson.categories;
+  const selCat = document.getElementById('edit-category');
+  categoriesData.forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c.id; opt.textContent = c.name;
+    selCat.appendChild(opt);
+  });
+
+  // Load devices
+  const devRes = await fetch('/api/devices');
+  const devJson = await devRes.json();
+  devicesData = devJson.devices;
+  const select = document.getElementById('device-select');
+  
+  devicesData.forEach(d => {
+    const opt = document.createElement('option');
+    opt.value = d.ip; 
+    opt.textContent = (d.hostname ? d.hostname : d.ip) + (d.device_type ? ` [${d.device_type}]` : '');
+    select.appendChild(opt);
+  });
+
+  const params = new URLSearchParams(window.location.search);
+  const ip = params.get('ip');
+  if (ip) {
+    if (!Array.from(select.options).some(opt => opt.value === ip)) {
+      const opt = document.createElement('option');
+      opt.value = ip; opt.textContent = ip;
+      select.appendChild(opt);
+    }
+    select.value = ip;
+  }
+
+  select.addEventListener('change', updateView);
+  updateView();
+}
+
+function updateView() {
+  const ip = document.getElementById('device-select').value;
+  if (!ip) return;
+  
+  // Update URL silently
+  const url = new URL(window.location);
+  url.searchParams.set('ip', ip);
+  window.history.pushState({}, '', url);
+
+  document.getElementById('info-ip').textContent = ip;
+  document.getElementById('btn-drilldown').href = '/client?ip=' + ip;
+  document.getElementById('ping-out').textContent = "Bereit für Ping...";
+  document.getElementById('nmap-out').textContent = "Bereit für Nmap...";
+  document.getElementById('info-mac').textContent = "Unbekannt";
+  document.getElementById('info-mac').className = "font-mono text-sm text-slate-500 font-bold";
+  document.getElementById('btn-wol').classList.add('hidden');
+
+  const dev = devicesData.find(d => d.ip === ip);
+  if (dev) {
+    document.getElementById('info-hostname').textContent = dev.hostname || "---";
+    document.getElementById('edit-os').value = dev.os_name || "";
+    document.getElementById('edit-type').value = dev.device_type || "";
+    document.getElementById('edit-category').value = dev.category_id || "";
+  }
+}
+
+document.getElementById('btn-ping').addEventListener('click', async () => {
+  const ip = document.getElementById('device-select').value;
+  const out = document.getElementById('ping-out');
+  out.textContent = "Pinging " + ip + "...\n";
+  try {
+    const res = await fetch(`/api/tools/ping?ip=${ip}`);
+    const data = await res.json();
+    out.textContent += data.output;
+    // Auto-fetch MAC after ping completes!
+    document.getElementById('btn-mac').click();
+  } catch(e) { out.textContent += "Fehler: " + e; }
+});
+
+document.getElementById('btn-nmap').addEventListener('click', async () => {
+  const ip = document.getElementById('device-select').value;
+  const out = document.getElementById('nmap-out');
+  const btn = document.getElementById('btn-nmap');
+  const spin = document.getElementById('nmap-spinner');
+  
+  out.textContent = `Starte Nmap Scan auf ${ip}...\nBitte warten, das kann dauern.\n`;
+  btn.disabled = true; spin.classList.remove('hidden');
+  try {
+    const res = await fetch(`/api/tools/nmap?ip=${ip}`);
+    const data = await res.json();
+    out.textContent = data.output;
+  } catch(e) { out.textContent = "Fehler: " + e; }
+  btn.disabled = false; spin.classList.add('hidden');
+});
+
+document.getElementById('btn-mac').addEventListener('click', async () => {
+  const ip = document.getElementById('device-select').value;
+  const el = document.getElementById('info-mac');
+  const btnWol = document.getElementById('btn-wol');
+  el.textContent = "Sucht...";
+  try {
+    const res = await fetch(`/api/tools/mac?ip=${ip}`);
+    const data = await res.json();
+    if(data.mac) {
+      el.textContent = data.mac.toUpperCase();
+      el.className = "font-mono text-sm text-yellow-400 font-bold";
+      btnWol.classList.remove('hidden');
+      btnWol.dataset.mac = data.mac;
+    } else {
+      el.textContent = "Nicht in ARP-Tabelle";
+      el.className = "font-mono text-sm text-slate-500";
+    }
+  } catch(e) { el.textContent = "Fehler"; }
+});
+
+document.getElementById('btn-wol').addEventListener('click', async () => {
+  const mac = document.getElementById('btn-wol').dataset.mac;
+  if(!mac) return;
+  try {
+    await fetch(`/api/tools/wol?mac=${mac}`, { method: 'POST' });
+    alert("Magic Packet (WoL) gesendet an " + mac);
+  } catch(e) { alert("Fehler: " + e); }
+});
+
+document.getElementById('btn-save-meta').addEventListener('click', async () => {
+  const ip = document.getElementById('device-select').value;
+  const os = document.getElementById('edit-os').value;
+  const typ = document.getElementById('edit-type').value;
+  const cat = document.getElementById('edit-category').value;
+  const btn = document.getElementById('btn-save-meta');
+  
+  btn.textContent = "Speichere...";
+  btn.classList.replace('bg-indigo-600', 'bg-slate-600');
+  
+  await fetch(`/api/devices/${ip}/metadata`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({os_name: os, device_type: typ})
+  });
+  
+  await fetch(`/api/devices/${ip}/category`, {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({category_id: cat ? parseInt(cat) : null})
+  });
+  
+  // Update local data array
+  const d = devicesData.find(x => x.ip === ip);
+  if(d) {
+    d.os_name = os; d.device_type = typ; d.category_id = cat ? parseInt(cat) : null;
+  }
+  
+  setTimeout(() => {
+    btn.textContent = "Gespeichert!";
+    btn.classList.replace('bg-slate-600', 'bg-green-600');
+    setTimeout(() => {
+      btn.textContent = "Speichern";
+      btn.classList.replace('bg-green-600', 'bg-indigo-600');
+    }, 2000);
+  }, 300);
+});
+
+init();
+</script>
+</body>
+</html>
