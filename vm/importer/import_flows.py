@@ -295,6 +295,10 @@ def main() -> None:
     conn = sqlite3.connect(DB_PATH)
     conn.executescript(SCHEMA_PATH.read_text())
 
+    from categorization_schema import ensure_categorization_schema
+    ensure_categorization_schema(conn)
+    conn.commit()
+
     total = 0
     for path in find_candidate_files(conn):
         total += import_file(conn, path)
