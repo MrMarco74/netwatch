@@ -1,9 +1,12 @@
 import json
 import os
 import sqlite3
+import subprocess
+import shlex
 
 import httpx
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Body
+from pydantic import BaseModel
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -80,6 +83,10 @@ def map_view(request: Request):
 @app.get("/internal", response_class=HTMLResponse)
 def internal_view(request: Request):
     return templates.TemplateResponse(request, "internal.html", {})
+
+@app.get("/analysis", response_class=HTMLResponse)
+def analysis_view(request: Request):
+    return templates.TemplateResponse(request, "analysis.html", {})
 
 
 @app.get("/docs", response_class=HTMLResponse)
@@ -192,6 +199,48 @@ def api_set_device_category(ip: str, data: DeviceCategoryUpdate):
     return {"status": "ok"}
 
 
+@app.get("/api/url-categories")
+def api_url_categories():
+    return db.list_url_categories()
+
+
+class UrlCategoryUpdate(BaseModel):
+    category_id: int | None = None
+
+
+@app.post("/api/devices/{ip}/url-category")
+def api_set_url_category(ip: str, body: UrlCategoryUpdate):
+    db.set_url_category(ip, body.category_id)
+    return {"ok": True}
+
+
+@app.get("/api/devices/{ip}")
+def api_device_detail(ip: str):
+    detail = db.ip_detail(ip)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Unknown IP")
+    return detail
+
+
+@app.get("/api/sources")
+def api_sources():
+    return db.sources_status()
+
+
+@app.get("/sources", response_class=HTMLResponse)
+def sources_page(request: Request):
+    return templates.TemplateResponse(request, "sources.html", {})
+
+
+class DeviceMetadataUpdate(BaseModel):
+    os_name: str | None = None
+    device_type: str | None = None
+
+@app.post("/api/devices/{ip}/metadata")
+def api_set_device_metadata(ip: str, data: DeviceMetadataUpdate):
+    db.set_device_metadata(ip, data.os_name, data.device_type)
+    return {"status": "ok"}
+
 @app.get("/api/stats")
 def api_stats():
     return db.stats()
@@ -218,9 +267,24 @@ def format_summary_as_text(summary: dict) -> str:
         "",
         "Top-Verbindungen nach Datenvolumen:",
     ]
+    
+    rules = db.get_known_good_rules()
+    
     for f in summary["top_flows"]:
         # Skip explicitly known good targets so AI doesn't process them at all
-        if f.get("dst_known_good", 0) == 1 or f.get("src_known_good", 0) == 1:
+        is_good = f.get("dst_known_good", 0) == 1 or f.get("src_known_good", 0) == 1
+        if not is_good:
+            for r in rules:
+                if not r["is_active"]: continue
+                if r["source_ip"] and r["source_ip"] != f.get("src_ip"): continue
+                if r["dest_ip"] and r["dest_ip"] != f.get("dst_ip"): continue
+                if r["dest_port"] and r["dest_port"] != f.get("dst_port"): continue
+                if r["service"] and r["service"] != f.get("service"): continue
+                # Matches rule
+                is_good = True
+                break
+                
+        if is_good:
             continue
             
         service = f" ({f['service']})" if f["service"] else ""
@@ -369,6 +433,46 @@ def api_capture_delete(job_id: str):
     capture.delete_capture(job_id)
     return {"status": "deleted"}
 
+@app.get("/api/tools/ping")
+def api_tools_ping(ip: str):
+    cmd = ["ping", "-c", "3", "-W", "1", ip]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        return {"output": res.stdout, "status": res.returncode == 0}
+    except Exception as e:
+        return {"output": str(e), "status": False}
+
+@app.get("/api/tools/nmap")
+def api_tools_nmap(ip: str):
+    cmd = ["nmap", "-F", "-sV", "-T4", ip]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        return {"output": res.stdout, "status": res.returncode == 0}
+    except Exception as e:
+        return {"output": str(e), "status": False}
+
+@app.post("/api/tools/wol")
+def api_tools_wol(mac: str):
+    cmd = ["wakeonlan", mac]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        return {"output": res.stdout, "status": res.returncode == 0}
+    except Exception as e:
+        return {"output": str(e), "status": False}
+
+@app.get("/api/tools/mac")
+def api_tools_mac(ip: str):
+    cmd = ["ip", "neighbor", "show", ip]
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=5)
+        parts = res.stdout.strip().split()
+        if "lladdr" in parts:
+            idx = parts.index("lladdr")
+            return {"mac": parts[idx+1], "status": True}
+        return {"mac": None, "status": False, "output": res.stdout}
+    except Exception as e:
+        return {"mac": None, "status": False, "error": str(e)}
+
 @app.get("/captures", response_class=HTMLResponse)
 def page_captures(request: Request):
     return templates.TemplateResponse(request, "captures.html", {})
@@ -380,6 +484,10 @@ def page_alerts(request: Request):
 @app.get("/services", response_class=HTMLResponse)
 def page_services(request: Request):
     return templates.TemplateResponse(request, "services.html", {})
+
+@app.get("/rules", response_class=HTMLResponse)
+def page_rules(request: Request):
+    return templates.TemplateResponse(request, "rules.html", {"active": "rules"})
 
 @app.get("/api/alerts")
 def api_alerts(limit: int = 100):
@@ -424,3 +532,30 @@ def api_services():
             "port_name": db.port_label(r[1])
         })
     return services
+
+
+class RuleCreate(BaseModel):
+    source_ip: str | None = None
+    dest_ip: str | None = None
+    dest_port: int | None = None
+    service: str | None = None
+    time_schedule: str | None = None
+
+@app.get("/api/rules")
+def get_rules():
+    return db.get_known_good_rules()
+
+@app.post("/api/rules")
+def add_rule(rule: RuleCreate):
+    rule_id = db.add_known_good_rule(rule.source_ip, rule.dest_ip, rule.dest_port, rule.service, rule.time_schedule)
+    return {"id": rule_id, "status": "added"}
+
+@app.delete("/api/rules/{rule_id}")
+def delete_rule(rule_id: int):
+    success = db.delete_known_good_rule(rule_id)
+    return {"status": "deleted" if success else "not_found"}
+
+@app.post("/api/rules/{rule_id}/toggle")
+def toggle_rule(rule_id: int, is_active: int = Query(..., ge=0, le=1)):
+    success = db.toggle_known_good_rule(rule_id, is_active)
+    return {"status": "updated" if success else "not_found"}
