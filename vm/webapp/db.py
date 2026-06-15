@@ -10,6 +10,8 @@ from categorization_schema import ensure_categorization_schema, URL_CATEGORIES
 
 DB_PATH = Path(os.environ.get("NETWATCH_DB", "/var/lib/netwatch/flows.db"))
 
+GEOIP_DB_PATH_WEBAPP = Path("/opt/netwatch/importer/GeoLite2-Country.mmdb")
+
 # Synthetic category for IPs without a curated url_category_id assignment.
 UNCATEGORIZED = {"id": None, "name": "Uncategorized", "color": "#475569"}
 
@@ -1285,3 +1287,40 @@ def toggle_known_good_rule(rule_id: int, is_active: int) -> bool:
     conn.commit()
     conn.close()
     return updated
+
+def sources_status():
+    """Return feed_status rows (computed status) plus a synthetic GeoIP row, for /sources."""
+    conn = get_conn()
+    rows = conn.execute(
+        "SELECT name, label, last_run, last_success, record_count, status, message, interval_seconds "
+        "FROM feed_status ORDER BY name"
+    ).fetchall()
+    conn.close()
+
+    now = int(time.time())
+    result = []
+    for r in rows:
+        name, label, last_run, last_success, record_count, status, message, interval_seconds = r
+        if status == "error":
+            computed = "error"
+        elif last_success is not None and interval_seconds and (now - last_success) > 2 * interval_seconds:
+            computed = "stale"
+        else:
+            computed = "ok"
+        result.append({
+            "name": name, "label": label, "last_run": last_run, "last_success": last_success,
+            "record_count": record_count, "status": computed, "message": message,
+            "interval_seconds": interval_seconds,
+        })
+
+    if GEOIP_DB_PATH_WEBAPP.exists():
+        geoip_status = "static"
+        geoip_mtime = int(GEOIP_DB_PATH_WEBAPP.stat().st_mtime)
+    else:
+        geoip_status = "error"
+        geoip_mtime = None
+    result.append({
+        "name": "geoip", "label": "GeoIP-Datenbank", "last_run": None, "last_success": geoip_mtime,
+        "record_count": None, "status": geoip_status, "message": None, "interval_seconds": None,
+    })
+    return result
