@@ -232,6 +232,7 @@ def graph_data(range_key: str, start: int | None = None, end: int | None = None)
     is_lan = make_is_lan_func(conn)
     names = _hostnames(conn)
     metadata = _ip_metadata(conn)
+    url_cats = _url_categories(conn)
     rows = conn.execute(
         """SELECT src_ip, dst_ip, proto, src_port, dst_port,
                   SUM(bytes) AS bytes, SUM(packets) AS packets, COUNT(*) AS flow_count
@@ -278,7 +279,8 @@ def graph_data(range_key: str, start: int | None = None, end: int | None = None)
                 "country": meta.get("country"),
                 "threat_level": meta.get("threat_level", 0),
                 "is_known_good": meta.get("is_known_good", 0),
-                "is_lan": is_lan(ip)
+                "is_lan": is_lan(ip),
+                **_url_category_fields(meta, url_cats),
             }
         })
     edge_list = [
@@ -443,7 +445,8 @@ def internal_graph_data(range_key: str, start: int | None = None, end: int | Non
                 "bytes": total,
                 "threat_level": 0,
                 "is_known_good": 0,
-                "is_lan": True
+                "is_lan": True,
+                **_url_category_fields({}, {}),
             }
         })
 
@@ -626,6 +629,8 @@ def topology_data(range_key: str, start: int | None = None, end: int | None = No
     categories = {row["id"]: row for row in conn.execute("SELECT id, name, color FROM device_categories")}
     assignments = _device_category_assignments(conn)
     device_ips = {ip for ip in _all_seen_ips(conn) if _is_device_ip(ip)}
+    metadata = _ip_metadata(conn)
+    url_cats = _url_categories(conn)
 
     rows = conn.execute(
         """SELECT src_ip, dst_ip, SUM(bytes) AS bytes
@@ -658,7 +663,10 @@ def topology_data(range_key: str, start: int | None = None, end: int | None = No
     def _kbps(b: int) -> float:
         return round(b * 8 / 1000 / duration, 2)
 
-    nodes = [{"data": {"id": GATEWAY_IP, "label": "FritzBox", "gateway": True, "bytes": 0}}]
+    nodes = [{"data": {
+        "id": GATEWAY_IP, "label": "FritzBox", "gateway": True, "bytes": 0,
+        **_url_category_fields(metadata.get(GATEWAY_IP, {}), url_cats),
+    }}]
     for ip in sorted(device_ips):
         d, u = down_bytes.get(ip, 0), up_bytes.get(ip, 0)
         cat_id = assignments.get(ip)
@@ -671,6 +679,7 @@ def topology_data(range_key: str, start: int | None = None, end: int | None = No
             "category_id": cat_id,
             "category_name": cat["name"] if cat else None,
             "category_color": cat["color"] if cat else None,
+            **_url_category_fields(metadata.get(ip, {}), url_cats),
         }})
 
     edges = [
@@ -909,7 +918,8 @@ def external_targets(range_key: str, limit: int = 100, start: int | None = None,
     is_lan = make_is_lan_func(conn)
     names = _hostnames(conn)
     metadata = _ip_metadata(conn)
-    
+    url_cats = _url_categories(conn)
+
     rows = conn.execute(
         """SELECT dst_ip AS ip,
                   SUM(bytes) AS bytes, SUM(packets) AS packets,
@@ -936,6 +946,7 @@ def external_targets(range_key: str, limit: int = 100, start: int | None = None,
         d["country"] = meta.get("country")
         d["threat_level"] = meta.get("threat_level", 0)
         d["is_known_good"] = meta.get("is_known_good", 0)
+        d.update(_url_category_fields(meta, url_cats))
         result.append(d)
         
         if len(result) >= limit:
