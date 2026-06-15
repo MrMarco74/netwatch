@@ -69,6 +69,9 @@
       <input type="datetime-local" id="custom-start" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Start">
       <span id="custom-separator" class="hidden text-slate-400 text-sm">bis</span>
       <input type="datetime-local" id="custom-end" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Ende">
+      <select id="category-filter" class="bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600">
+        <option value="">Alle Kategorien</option>
+      </select>
       <button id="refresh" class="flex items-center bg-cyan-700/80 hover:bg-cyan-600 border border-cyan-600/50 text-white text-sm px-3 py-1 rounded backdrop-blur-sm transition-colors">
         <svg class="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg> Aktualisieren
       </button>
@@ -330,6 +333,9 @@ const cy = cytoscape({
     // Dim/highlight
     { selector: 'node.dimmed', style: { 'opacity': 0.12, 'shadow-opacity': 0 } },
     { selector: 'edge.dimmed', style: { 'opacity': 0.07, 'shadow-opacity': 0, 'text-opacity': 0 } },
+    // Category filter dim/highlight
+    { selector: 'node.category-dimmed', style: { 'opacity': 0.12, 'shadow-opacity': 0 } },
+    { selector: 'edge.category-dimmed', style: { 'opacity': 0.07, 'line-color': '#475569', 'target-arrow-color': '#475569' } },
   ],
 });
 
@@ -377,6 +383,9 @@ cy.on('mouseover', 'node, edge', function(evt) {
     </div>`;
     html = `<div class="font-bold mb-1">${escapeHtml(d.label)}</div>
             <div class="text-sm">Traffic: <span class="text-white">${humanBytes(d.bytes)}</span></div>${rates}`;
+    if (d.url_category_id !== null && d.url_category_id !== undefined) {
+      html += `<div style="color: ${d.url_category_color}">🏷 ${d.url_category_name}</div>`;
+    }
   } else if (ele.isEdge()) {
     const d = ele.data();
     html = `<div class="text-sm grid grid-cols-2 gap-x-4 gap-y-1">
@@ -516,6 +525,41 @@ cy.on('tap', function(event) {
 });
 
 document.getElementById('drilldown-close').addEventListener('click', clearDrilldown);
+
+// ─── Category filter ────────────────────────────────────────────────────────────
+let urlCategories = [];
+
+async function loadUrlCategories() {
+  const res = await fetch('/api/url-categories');
+  urlCategories = await res.json();
+  const select = document.getElementById('category-filter');
+  const options = ['<option value="">Alle Kategorien</option>'];
+  for (const c of urlCategories) {
+    const value = c.id === null ? 'none' : c.id;
+    options.push(`<option value="${value}">${c.name}</option>`);
+  }
+  select.innerHTML = options.join('');
+}
+
+function applyCategoryFilter() {
+  const filter = document.getElementById('category-filter').value;
+  cy.nodes().forEach(n => {
+    if (!filter) {
+      n.removeClass('category-dimmed');
+      return;
+    }
+    const catId = n.data('url_category_id');
+    const matches = filter === 'none'
+      ? (catId === null || catId === undefined)
+      : String(catId) === filter;
+    n.toggleClass('category-dimmed', !matches);
+  });
+  cy.edges().forEach(e => {
+    if (!filter) { e.removeClass('category-dimmed'); return; }
+    const dim = e.source().hasClass('category-dimmed') || e.target().hasClass('category-dimmed');
+    e.toggleClass('category-dimmed', dim);
+  });
+}
 
 // ─── Load topology ───────────────────────────────────────────────────────────────
 async function loadTopology(range) {
@@ -711,6 +755,8 @@ async function loadTopology(range) {
 
   if (toAdd.length > 0) cy.add(toAdd);
 
+  applyCategoryFilter();
+
   // ── Apply positions for newly added nodes ──────────────────────────────────
   if (isFirstLoad) {
     // Full layout on first load
@@ -790,10 +836,12 @@ document.getElementById('range').addEventListener('change', () => {
   cy.elements().remove();
   refresh();
 });
+document.getElementById('category-filter').addEventListener('change', applyCategoryFilter);
 window.addEventListener('resize', () => cy.resize());
 
 setInterval(refresh, 30000);
 refresh();
+loadUrlCategories();
 </script>
 </body>
 </html>
