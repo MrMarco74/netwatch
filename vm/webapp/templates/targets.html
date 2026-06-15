@@ -39,6 +39,7 @@
       <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
       <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
       <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/analysis" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Analysis</a>
       <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
       <a href="/map" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
       <a href="/targets" class="bg-cyan-700/80 border-cyan-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
@@ -63,6 +64,9 @@
     <input type="datetime-local" id="custom-end" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Ende">
     
     <div class="ml-auto flex items-center gap-3">
+      <select id="category-filter" class="bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600 mr-4">
+        <option value="">Alle Kategorien</option>
+      </select>
       <label class="flex items-center gap-2 text-sm cursor-pointer mr-4 text-slate-300">
         <input type="checkbox" id="hide-known-good" class="rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
         "Known Good" ausblenden
@@ -73,7 +77,7 @@
   </header>
 
   <main class="flex-1 overflow-y-auto p-4 md:p-8 z-0 relative">
-    <div class="max-w-6xl mx-auto bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl shadow-2xl overflow-hidden">
+    <div class="w-[80%] max-w-none mx-auto bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl shadow-2xl overflow-hidden">
       <div class="p-6 border-b border-white/10 bg-slate-800/50 flex justify-between items-center">
         <div>
           <h2 class="text-xl font-bold text-white">Ziel-Management</h2>
@@ -88,11 +92,12 @@
             <th class="text-left px-6 py-3">Land</th>
             <th class="text-right px-6 py-3">Traffic</th>
             <th class="text-right px-6 py-3">Flows</th>
+            <th class="text-center px-6 py-3">Kategorie</th>
             <th class="text-center px-6 py-3 w-32">Known Good</th>
           </tr>
         </thead>
         <tbody id="targets-body">
-          <tr><td colspan="5" class="text-center py-8 text-slate-500">Lade Ziele...</td></tr>
+          <tr><td colspan="6" class="text-center py-8 text-slate-500">Lade Ziele...</td></tr>
         </tbody>
       </table>
     </div>
@@ -100,6 +105,19 @@
 
 <script>
 let allTargets = [];
+let urlCategories = [];
+
+async function loadUrlCategories() {
+  const res = await fetch('/api/url-categories');
+  urlCategories = await res.json();
+  const select = document.getElementById('category-filter');
+  const options = ['<option value="">Alle Kategorien</option>'];
+  for (const c of urlCategories) {
+    const value = c.id === null ? 'none' : c.id;
+    options.push(`<option value="${value}">${c.name}</option>`);
+  }
+  select.innerHTML = options.join('');
+}
 
 function getFlagEmoji(countryCode) {
   if (!countryCode) return '';
@@ -110,7 +128,7 @@ function getFlagEmoji(countryCode) {
 async function loadTargets() {
   const range = getTimeParams();
   const tbody = document.getElementById('targets-body');
-  tbody.innerHTML = '<tr><td colspan="5" class="text-center py-8 text-slate-500">Lade...</td></tr>';
+  tbody.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-slate-500">Lade...</td></tr>';
   
   try {
     const res = await fetch(`/api/targets?${range}`);
@@ -118,7 +136,7 @@ async function loadTargets() {
     allTargets = data.targets;
     renderTargets();
   } catch(e) {
-    tbody.innerHTML = `<tr><td colspan="5" class="text-center py-8 text-red-400">Fehler: ${e}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="text-center py-8 text-red-400">Fehler: ${e}</td></tr>`;
   }
 }
 
@@ -141,13 +159,19 @@ async function toggleKnownGood(ip, status) {
 function renderTargets() {
   const tbody = document.getElementById('targets-body');
   const hideKnownGood = document.getElementById('hide-known-good').checked;
-  
+  const categoryFilter = document.getElementById('category-filter').value;
+
   tbody.innerHTML = '';
-  
-  const filtered = allTargets.filter(t => !hideKnownGood || !t.is_known_good);
-  
+
+  const filtered = allTargets.filter(t => {
+    if (hideKnownGood && t.is_known_good) return false;
+    if (categoryFilter === '') return true;
+    if (categoryFilter === 'none') return t.url_category_id === null || t.url_category_id === undefined;
+    return String(t.url_category_id) === categoryFilter;
+  });
+
   if (filtered.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="5" class="text-center py-8 text-slate-500">Keine Ziele gefunden.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-slate-500">Keine Ziele gefunden.</td></tr>';
     return;
   }
   
@@ -167,6 +191,10 @@ function renderTargets() {
       </div>
     `;
 
+    const catBadge = (t.url_category_id !== null && t.url_category_id !== undefined)
+      ? `<span class="text-xs px-2 py-0.5 rounded border" style="color:${t.url_category_color}; border-color:${t.url_category_color}; background-color:${t.url_category_color}22;">${t.url_category_name}</span>`
+      : '<span class="text-slate-500">—</span>';
+
     tr.innerHTML = `
       <td class="px-6 py-3 whitespace-nowrap">
         <div class="font-medium text-white ${t.is_known_good ? 'text-emerald-400' : ''}"><a href="/client?ip=${t.ip}" class="hover:text-cyan-300 transition-colors hover:underline">${t.hostname}</a> ${isThreat}</div>
@@ -180,6 +208,9 @@ function renderTargets() {
       </td>
       <td class="px-6 py-3 text-right whitespace-nowrap text-slate-400">
         ${t.flow_count.toLocaleString()}
+      </td>
+      <td class="px-6 py-3 text-center whitespace-nowrap">
+        ${catBadge}
       </td>
       <td class="px-6 py-3 text-center">
         ${toggleHtml}
@@ -196,7 +227,9 @@ function renderTargets() {
 
 document.getElementById('range').addEventListener('change', loadTargets);
 document.getElementById('hide-known-good').addEventListener('change', renderTargets);
+document.getElementById('category-filter').addEventListener('change', renderTargets);
 
+loadUrlCategories();
 loadTargets();
 </script>
 </body>
