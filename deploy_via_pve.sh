@@ -38,8 +38,9 @@ ssh ${SSH_OPTS} root@${VM_IP} "cp ${APP_DIR}/webapp/../systemd/netwatch-tranco.*
 ssh ${SSH_OPTS} root@${VM_IP} "cp ${APP_DIR}/webapp/../systemd/netwatch-dns.service /etc/systemd/system/ 2>/dev/null || true"
 ssh ${SSH_OPTS} root@${VM_IP} "cp ${APP_DIR}/webapp/../systemd/netwatch-suricata.service /etc/systemd/system/ 2>/dev/null || true"
 ssh ${SSH_OPTS} root@${VM_IP} "cp ${APP_DIR}/webapp/../systemd/netwatch-analytics.* /etc/systemd/system/ 2>/dev/null || true"
+ssh ${SSH_OPTS} root@${VM_IP} "cp ${APP_DIR}/webapp/../systemd/netwatch-ut1.* /etc/systemd/system/ 2>/dev/null || true"
 ssh ${SSH_OPTS} root@${VM_IP} "systemctl daemon-reload"
-ssh ${SSH_OPTS} root@${VM_IP} "systemctl enable --now netwatch-threat.timer netwatch-tranco.timer netwatch-dns.service netwatch-suricata.service netwatch-analytics.timer"
+ssh ${SSH_OPTS} root@${VM_IP} "systemctl enable --now netwatch-threat.timer netwatch-tranco.timer netwatch-dns.service netwatch-suricata.service netwatch-analytics.timer netwatch-ut1.timer"
 
 # Install requirements
 echo "→ Installing Python requirements ..."
