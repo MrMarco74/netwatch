@@ -23,6 +23,7 @@
       <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
       <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
       <a href="/client" class="bg-cyan-700/80 border-cyan-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/analysis" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Analysis</a>
       <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
       <a href="/map" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
       <a href="/targets" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
@@ -49,11 +50,36 @@
     <span id="custom-separator" class="hidden text-slate-400 text-sm">bis</span>
     <input type="datetime-local" id="custom-end" step="3600" class="hidden bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600" title="Ende">
       <button id="btn-pcap" onclick="const d = document.getElementById('device-select').value; if(d) openCaptureModal(d, false); else alert('Bitte zuerst ein Gerät auswählen!');" class="bg-red-700/80 hover:bg-red-600 border border-red-600/50 text-white text-sm px-3 py-1 rounded backdrop-blur-sm transition-colors mr-2">🔴 PCAP</button>
+      <button id="btn-analyze" onclick="const d = document.getElementById('device-select').value; if(d) window.location.href='/analysis?ip='+d; else alert('Bitte zuerst ein Gerät auswählen!');" class="bg-pink-700/80 hover:bg-pink-600 border border-pink-600/50 text-white text-sm px-3 py-1 rounded backdrop-blur-sm transition-colors mr-2">🔍 Analyze</button>
       <button id="refresh" class="bg-cyan-700/80 hover:bg-cyan-600 border border-cyan-600/50 text-white text-sm px-3 py-1 rounded backdrop-blur-sm transition-colors">Aktualisieren</button>
     </div>
   </header>
 
-  <main class="flex-1 overflow-y-auto p-4 space-y-4">
+  <main class="flex-1 overflow-y-auto p-4">
+    <div class="w-[80%] max-w-[95%] mx-auto mb-4">
+      <div id="info-card" class="bg-slate-900/60 backdrop-blur-xl border border-white/10 rounded-xl shadow-xl p-4 hidden">
+        <div class="flex flex-wrap items-center gap-4">
+          <div>
+            <div class="text-lg font-bold text-white" id="info-ip"></div>
+            <div class="text-sm text-slate-400" id="info-domain"></div>
+          </div>
+          <div class="text-sm text-slate-300" id="info-geo"></div>
+          <div class="ml-auto flex items-center gap-3 flex-wrap">
+            <label class="flex items-center gap-2 text-sm cursor-pointer text-slate-300">
+              <input type="checkbox" id="info-known-good" class="rounded bg-slate-800 border-slate-600 text-emerald-500 focus:ring-emerald-500">
+              ✅ Known Good
+            </label>
+            <div class="flex items-center gap-2">
+              <select id="info-category" class="bg-slate-700 text-slate-100 rounded px-2 py-1 text-sm border border-slate-600">
+                <option value="">Lade Kategorien...</option>
+              </select>
+              <span id="info-category-source" class="text-xs text-slate-500"></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="w-[80%] max-w-[95%] mx-auto space-y-4">
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
       
       <!-- Timeseries -->
@@ -104,7 +130,8 @@
         <tbody id="flows-body"></tbody>
       </table>
     </div>
-
+    </div>
+    </div><!-- /80% wrapper -->
   </main>
 
 <script>
@@ -124,6 +151,69 @@ let protoChart = new Chart(document.getElementById('protoChart'), {
   type: 'doughnut', data: { labels: [], datasets: [{ data: [], backgroundColor: ['#0891b2', '#7c3aed', '#16a34a', '#d97706', '#dc2626', '#64748b'], borderColor: '#1e293b' }] },
   options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#cbd5e1' } } } }
 });
+
+let urlCategories = [];
+
+async function loadUrlCategories() {
+  const res = await fetch('/api/url-categories');
+  urlCategories = await res.json();
+  const select = document.getElementById('info-category');
+  select.innerHTML = urlCategories.map(c => `<option value="${c.id ?? ''}">${c.name}</option>`).join('');
+}
+
+function getFlagEmoji(countryCode) {
+  if (!countryCode) return '';
+  const codePoints = countryCode.toUpperCase().split('').map(char => 127397 + char.charCodeAt());
+  return String.fromCodePoint(...codePoints);
+}
+
+async function loadInfoCard(ip) {
+  const card = document.getElementById('info-card');
+  if (!ip) { card.classList.add('hidden'); return; }
+
+  let detail;
+  try {
+    const res = await fetch(`/api/devices/${ip}`);
+    if (!res.ok) { card.classList.add('hidden'); return; }
+    detail = await res.json();
+  } catch (e) {
+    card.classList.add('hidden');
+    return;
+  }
+
+  card.classList.remove('hidden');
+  document.getElementById('info-ip').textContent = detail.ip;
+  document.getElementById('info-domain').textContent = detail.domain || '';
+  const flag = getFlagEmoji(detail.country);
+  const org = detail.org ? ` · ${detail.org}` : '';
+  document.getElementById('info-geo').textContent = `${flag} ${detail.country || '?'}${org}`;
+
+  const knownGood = document.getElementById('info-known-good');
+  knownGood.checked = !!detail.is_known_good;
+  knownGood.onchange = async () => {
+    await fetch(`/api/targets/${ip}/known-good`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ is_known_good: knownGood.checked ? 1 : 0 })
+    });
+  };
+
+  const catSelect = document.getElementById('info-category');
+  catSelect.value = detail.url_category_id ?? '';
+  const sourceLabel = document.getElementById('info-category-source');
+  sourceLabel.textContent = detail.url_category_source === 'manual' ? '(manuell)'
+    : detail.url_category_id !== null ? '(auto)' : '';
+
+  catSelect.onchange = async () => {
+    const value = catSelect.value === '' ? null : parseInt(catSelect.value, 10);
+    await fetch(`/api/devices/${ip}/url-category`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category_id: value })
+    });
+    loadInfoCard(ip);
+  };
+}
 
 async function loadDevices() {
   const res = await fetch('/api/devices');
@@ -203,11 +293,18 @@ async function loadData() {
   }).join('');
 }
 
-document.getElementById('device-select').addEventListener('change', loadData);
+document.getElementById('device-select').addEventListener('change', () => {
+  loadData();
+  loadInfoCard(document.getElementById('device-select').value);
+});
 document.getElementById('range').addEventListener('change', loadData);
 document.getElementById('refresh').addEventListener('click', loadData);
 
-loadDevices().then(loadData);
+loadUrlCategories();
+loadDevices().then(() => {
+  loadData();
+  loadInfoCard(document.getElementById('device-select').value);
+});
 </script>
 </body>
 </html>
