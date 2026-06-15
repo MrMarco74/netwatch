@@ -3,6 +3,10 @@ import sqlite3
 import time
 from pathlib import Path
 
+import snmp_mapper
+import cyberpulse_mapper
+import categorize_ips
+
 DB_PATH = Path(os.environ.get("NETWATCH_DB", "/var/lib/netwatch/flows.db"))
 
 def get_db_connection():
@@ -91,12 +95,57 @@ def analyze_service_discovery(conn):
                 confidence=confidence + 1
         """, upserts)
 
+def analyze_recurring_patterns(conn):
+    now = int(time.time())
+    start_time = now - 86400 # letze 24h
+    
+    rows = conn.execute("""
+        SELECT src_ip, dst_ip, dst_port, proto, COUNT(*) as connection_count
+        FROM flows 
+        WHERE last_seen > ?
+          AND (src_ip LIKE '192.168.%' OR src_ip LIKE '10.%' OR src_ip LIKE '172.%')
+          AND dst_ip NOT LIKE '192.168.%' AND dst_ip NOT LIKE '10.%' AND dst_ip NOT LIKE '172.%'
+        GROUP BY src_ip, dst_ip, dst_port, proto
+        HAVING connection_count > 50
+    """, (start_time,)).fetchall()
+    
+    for src_ip, dst_ip, dst_port, proto, count in rows:
+        service = "HTTPS" if dst_port == 443 else "HTTP" if dst_port == 80 else proto
+        
+        # Check if rule already exists
+        exists = conn.execute(
+            "SELECT 1 FROM known_good_rules WHERE source_ip=? AND dest_ip=? AND dest_port=?", 
+            (src_ip, dst_ip, dst_port)
+        ).fetchone()
+        
+        if not exists:
+            conn.execute(
+                "INSERT INTO known_good_rules (source_ip, dest_ip, dest_port, service, is_active, ai_suggested, created_at) VALUES (?, ?, ?, ?, 0, 1, ?)",
+                (src_ip, dst_ip, dst_port, service, now)
+            )
+
 def main():
+    try:
+        snmp_mapper.main()
+    except Exception as e:
+        print(f"SNMP mapper failed: {e}")
+
+    try:
+        cyberpulse_mapper.main()
+    except Exception as e:
+        print(f"Cyberpulse mapper failed: {e}")
+
+    try:
+        categorize_ips.main()
+    except Exception as e:
+        print(f"IP categorization failed: {e}")
+
     try:
         conn = get_db_connection()
         analyze_port_scans(conn)
         analyze_data_exfiltration(conn)
         analyze_service_discovery(conn)
+        analyze_recurring_patterns(conn)
         conn.commit()
         conn.close()
     except Exception as e:

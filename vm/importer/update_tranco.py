@@ -11,6 +11,9 @@ import sqlite3
 import urllib.request
 import zipfile
 
+from categorization_schema import ensure_categorization_schema
+import feed_status
+
 DB_PATH = os.environ.get("NETWATCH_DB", "/var/lib/netwatch/flows.db")
 TRANCO_URL = "https://tranco-list.eu/top-1m.csv.zip"
 TOP_N = 10000
@@ -73,7 +76,9 @@ def update_db(domains):
     if to_update:
         print(f"Marking {len(to_update)} existing IPs as known_good...")
         conn.executemany("UPDATE ip_metadata SET is_known_good = 1 WHERE ip = ?", to_update)
-        
+
+    ensure_categorization_schema(conn)
+    feed_status.record_feed_status(conn, "tranco", "Tranco Top-Domains", len(domains), "ok", None, 86400)
     conn.commit()
     conn.close()
     print("Tranco update complete.")

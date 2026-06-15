@@ -10,6 +10,9 @@ import time
 import urllib.request
 from pathlib import Path
 
+from categorization_schema import ensure_categorization_schema
+import feed_status
+
 DB_PATH = Path(os.environ.get("NETWATCH_DB", "/var/lib/netwatch/flows.db"))
 
 FEEDS = {
@@ -72,6 +75,9 @@ def main():
         "INSERT OR IGNORE INTO threat_ips (ip, source, added_at) VALUES (?, ?, ?)",
         rows
     )
+
+    ensure_categorization_schema(conn)
+    feed_status.record_feed_status(conn, "threat_intel", "FireHOL Threat-Feeds", len(rows), "ok", None, 86400)
     conn.commit()
     conn.close()
     
