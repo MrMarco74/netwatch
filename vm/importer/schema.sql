@@ -29,6 +29,12 @@ CREATE TABLE IF NOT EXISTS hostnames (
     resolved_at INTEGER NOT NULL
 );
 
+-- User-defined hostnames to override reverse DNS results (e.g., for 'localhost' entries)
+CREATE TABLE IF NOT EXISTS custom_hostnames (
+    ip          TEXT PRIMARY KEY,
+    hostname    TEXT
+);
+
 -- FritzBox WAN traffic, polled via TR-064 (WANCommonInterfaceConfig#GetAddonInfos).
 -- Captures total internet up-/downstream independent of the LAN mirror, which
 -- never sees post-NAT internet traffic on this network.
@@ -49,6 +55,9 @@ CREATE TABLE IF NOT EXISTS ip_metadata (
     domain          TEXT,
     threat_level    INTEGER NOT NULL DEFAULT 0,
     is_known_good   INTEGER NOT NULL DEFAULT 0,
+    switch_port     TEXT,
+    os_name         TEXT,
+    device_type     TEXT,
     updated_at      INTEGER NOT NULL
 );
 
@@ -101,4 +110,17 @@ CREATE TABLE IF NOT EXISTS device_categories (
 CREATE TABLE IF NOT EXISTS device_category_assignments (
     ip          TEXT PRIMARY KEY,
     category_id INTEGER NOT NULL REFERENCES device_categories(id) ON DELETE CASCADE
+);
+
+-- Known Good Rules (Allowlist for specific IP, port, and schedule)
+CREATE TABLE IF NOT EXISTS known_good_rules (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_ip       TEXT,
+    dest_ip         TEXT,
+    dest_port       INTEGER,
+    service         TEXT,
+    time_schedule   TEXT,
+    is_active       INTEGER NOT NULL DEFAULT 1,
+    ai_suggested    INTEGER NOT NULL DEFAULT 0,
+    created_at      INTEGER NOT NULL
 );

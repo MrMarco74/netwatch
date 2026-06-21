@@ -1,0 +1,6 @@
+[Unit]
+Description=Sync Docker IPs to Netwatch
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/netwatch-docker-sync.sh

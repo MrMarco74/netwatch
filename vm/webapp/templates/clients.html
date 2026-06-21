@@ -240,7 +240,7 @@
                         <a href="/client?ip=${c.ip}" class="hover:underline hover:text-cyan-400">${escapeHtml(c.hostname)}</a>${newBadge}
                         <a href="/analysis?ip=${c.ip}" title="Deep Analysis" class="text-[10px] bg-pink-900/40 text-pink-400 hover:text-white hover:bg-pink-700 px-1.5 py-0.5 rounded border border-pink-700/50 transition-colors">🔍</a>
                     </td>
-                    <td class="p-3 font-mono text-xs text-cyan-400">${c.ip}</td>
+                    <td class="p-3 font-mono text-xs text-cyan-400" title="${c.all_ips ? c.all_ips.join('\\n') : ''}">${c.ip_display || c.ip}</td>
                     <td class="p-3 whitespace-nowrap text-xs text-slate-300 editable-meta hover:bg-slate-700/50 outline-none rounded cursor-text" data-ip="${c.ip}" data-field="os_name" contenteditable="true" spellcheck="false" title="Klicken zum Bearbeiten">${c.os_name ? escapeHtml(c.os_name) : ''}</td>
                     <td class="p-3 whitespace-nowrap text-xs text-indigo-400 editable-meta hover:bg-slate-700/50 outline-none rounded cursor-text" data-ip="${c.ip}" data-field="device_type" contenteditable="true" spellcheck="false" title="Klicken zum Bearbeiten">${c.device_type ? escapeHtml(c.device_type) : ''}</td>
                     <td class="p-3 whitespace-nowrap text-xs text-amber-500 font-mono">${c.switch_port ? escapeHtml(c.switch_port) : '<span class="text-slate-600">—</span>'}</td>

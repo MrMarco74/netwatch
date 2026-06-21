@@ -2,24 +2,27 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-VM_IP="192.168.10.50"
-SSH_OPTS="-J root@pve -o StrictHostKeyChecking=no"
+VM_IP="10.99.99.1"
+SSH_OPTS="-o StrictHostKeyChecking=accept-new -o KexAlgorithms=curve25519-sha256"
 APP_DIR="/opt/netwatch"
 
-echo "→ Deploying webapp + importer via PVE ProxyJump to root@${VM_IP}:${APP_DIR} ..."
+echo "→ Deploying webapp + importer via WireGuard to root@${VM_IP}:${APP_DIR} ..."
 
-# We sync the webapp and importer folders directly to the VM, using pve as jump host
+ssh ${SSH_OPTS} root@${VM_IP} "mkdir -p ${APP_DIR}"
+
+# We sync the webapp and importer folders directly to the VM
 rsync -av -e "ssh ${SSH_OPTS}" --checksum "${SCRIPT_DIR}/vm/webapp/" "root@${VM_IP}:${APP_DIR}/webapp/"
 rsync -av -e "ssh ${SSH_OPTS}" --checksum "${SCRIPT_DIR}/vm/importer/" "root@${VM_IP}:${APP_DIR}/importer/"
 rsync -av -e "ssh ${SSH_OPTS}" --checksum "${SCRIPT_DIR}/vm/systemd/" "root@${VM_IP}:${APP_DIR}/systemd/"
 
-# Fix permissions
+# Create user and fix permissions
+ssh ${SSH_OPTS} root@${VM_IP} "id -u netwatch &>/dev/null || useradd -r -s /bin/false netwatch"
 ssh ${SSH_OPTS} root@${VM_IP} "chown -R netwatch:netwatch ${APP_DIR}"
 
 # Install sudoers for tcpdump
 echo "→ Configuring sudo for tcpdump ..."
 echo "netwatch ALL=(root) NOPASSWD: /usr/bin/tcpdump" > /tmp/netwatch-tcpdump
-scp -J root@pve /tmp/netwatch-tcpdump root@${VM_IP}:/etc/sudoers.d/netwatch-tcpdump
+scp -o KexAlgorithms=curve25519-sha256 -o StrictHostKeyChecking=accept-new /tmp/netwatch-tcpdump root@${VM_IP}:/etc/sudoers.d/netwatch-tcpdump
 ssh ${SSH_OPTS} root@${VM_IP} "chmod 0440 /etc/sudoers.d/netwatch-tcpdump"
 
 
@@ -27,7 +30,7 @@ ssh ${SSH_OPTS} root@${VM_IP} "chmod 0440 /etc/sudoers.d/netwatch-tcpdump"
 echo "→ Installing Suricata IDS ..."
 ssh ${SSH_OPTS} root@${VM_IP} "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y suricata jq"
 ssh ${SSH_OPTS} root@${VM_IP} "sed -i 's/interface: eth0/interface: enx6c1ff76157a7/g' /etc/suricata/suricata.yaml"
-ssh ${SSH_OPTS} root@${VM_IP} "suricata-update"
+ssh ${SSH_OPTS} root@${VM_IP} "suricata-update > /dev/null"
 ssh ${SSH_OPTS} root@${VM_IP} "chmod a+rx /var/log/suricata && touch /var/log/suricata/eve.json && chmod a+r /var/log/suricata/eve.json"
 ssh ${SSH_OPTS} root@${VM_IP} "systemctl enable --now suricata"
 
@@ -39,11 +42,14 @@ ssh ${SSH_OPTS} root@${VM_IP} "cp ${APP_DIR}/webapp/../systemd/netwatch-dns.serv
 ssh ${SSH_OPTS} root@${VM_IP} "cp ${APP_DIR}/webapp/../systemd/netwatch-suricata.service /etc/systemd/system/ 2>/dev/null || true"
 ssh ${SSH_OPTS} root@${VM_IP} "cp ${APP_DIR}/webapp/../systemd/netwatch-analytics.* /etc/systemd/system/ 2>/dev/null || true"
 ssh ${SSH_OPTS} root@${VM_IP} "cp ${APP_DIR}/webapp/../systemd/netwatch-ut1.* /etc/systemd/system/ 2>/dev/null || true"
+ssh ${SSH_OPTS} root@${VM_IP} "cp ${APP_DIR}/webapp/systemd/netwatch-web.service /etc/systemd/system/ 2>/dev/null || true"
+ssh ${SSH_OPTS} root@${VM_IP} "cp ${APP_DIR}/importer/systemd/netwatch-importer.* /etc/systemd/system/ 2>/dev/null || true"
 ssh ${SSH_OPTS} root@${VM_IP} "systemctl daemon-reload"
-ssh ${SSH_OPTS} root@${VM_IP} "systemctl enable --now netwatch-threat.timer netwatch-tranco.timer netwatch-dns.service netwatch-suricata.service netwatch-analytics.timer netwatch-ut1.timer"
+ssh ${SSH_OPTS} root@${VM_IP} "systemctl enable --now netwatch-threat.timer netwatch-tranco.timer netwatch-dns.service netwatch-suricata.service netwatch-analytics.timer netwatch-ut1.timer netwatch-web.service netwatch-importer.timer"
 
-# Install requirements
+# Install python dependencies
 echo "→ Installing Python requirements ..."
+ssh ${SSH_OPTS} root@${VM_IP} "apt-get install -y python3-venv python3-pip > /dev/null && [ ! -d ${APP_DIR}/venv ] && python3 -m venv ${APP_DIR}/venv || true"
 ssh ${SSH_OPTS} root@${VM_IP} "${APP_DIR}/venv/bin/pip install -q -r ${APP_DIR}/webapp/requirements.txt"
 
 # Restart services

@@ -115,8 +115,8 @@ def api_topology(range: str = Query("1h", pattern="^(5m|1h|24h|7d|30d|custom)$")
 
 
 @app.get("/api/flows")
-def api_flows(range: str = Query("1h", pattern="^(5m|1h|24h|7d|30d|custom)$"), limit: int = 100, device: str = None, start: int = None, end: int = None):
-    return {"flows": db.top_flows(range, min(limit, 1000), device, start=start, end=end)}
+def api_flows(range: str = Query("1h", pattern="^(5m|1h|24h|7d|30d|custom)$"), limit: int = 100000, device: str = None, start: int = None, end: int = None):
+    return {"flows": db.top_flows(range, limit, device, start=start, end=end)}
 
 
 @app.get("/api/ports")
@@ -489,8 +489,13 @@ def page_services(request: Request):
 def page_rules(request: Request):
     return templates.TemplateResponse(request, "rules.html", {"active": "rules"})
 
+
+@app.get("/api/alerts/aggregate")
+def api_alerts_aggregate(hours: int = 24, bucket_minutes: int = 15):
+    return db.alerts_aggregated(hours, bucket_minutes)
+
 @app.get("/api/alerts")
-def api_alerts(limit: int = 100):
+def api_alerts(limit: int = 100000):
     conn = db.get_conn()
     rows = conn.execute("SELECT id, timestamp, severity, source, target, description, detail FROM security_alerts ORDER BY timestamp DESC LIMIT ?", (limit,)).fetchall()
     conn.close()
@@ -509,9 +514,9 @@ def api_alerts(limit: int = 100):
     return alerts
 
 @app.get("/api/export/threat_hits")
-def api_export_threat_hits(range: str = Query("24h", pattern="^(5m|1h|24h|7d|30d|custom)$"), limit: int = 200, start: int = None, end: int = None):
+def api_export_threat_hits(range: str = Query("24h", pattern="^(5m|1h|24h|7d|30d|custom)$"), limit: int = 100000, start: int = None, end: int = None):
     """Read-only export of flows to/from IPs flagged by threat intel feeds (FireHOL etc.)."""
-    return {"threat_hits": db.threat_hits(range, min(limit, 1000), start=start, end=end)}
+    return {"threat_hits": db.threat_hits(range, limit, start=start, end=end)}
 
 
 @app.get("/api/services")

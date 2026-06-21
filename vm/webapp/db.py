@@ -122,13 +122,57 @@ def _hostnames(conn: sqlite3.Connection) -> dict[str, str]:
 
 def _ip_metadata(conn: sqlite3.Connection) -> dict[str, dict]:
     try:
-        return {
+        direct = {
             row["ip"]: dict(row)
             for row in conn.execute(
                 "SELECT ip, country, asn, org, domain, threat_level, is_known_good, switch_port, os_name, device_type, "
                 "url_category_id, url_category_source FROM ip_metadata"
             )
         }
+        
+        names = _hostnames(conn)
+        try:
+            macs = {row["ip"]: row["mac"] for row in conn.execute("SELECT ip, mac FROM ip_mac_mapping")}
+        except sqlite3.OperationalError:
+            macs = {}
+        
+        # Share OS/Device type across IPs that have the same MAC or Hostname
+        host_meta = {}
+        mac_meta = {}
+        for ip, meta in direct.items():
+            name = names.get(ip)
+            if name and name != ip:
+                if name not in host_meta:
+                    host_meta[name] = {}
+                if meta.get("os_name"): host_meta[name]["os_name"] = meta["os_name"]
+                if meta.get("device_type"): host_meta[name]["device_type"] = meta["device_type"]
+                if meta.get("switch_port"): host_meta[name]["switch_port"] = meta["switch_port"]
+                
+            mac = macs.get(ip)
+            if mac:
+                if mac not in mac_meta:
+                    mac_meta[mac] = {}
+                if meta.get("os_name"): mac_meta[mac]["os_name"] = meta["os_name"]
+                if meta.get("device_type"): mac_meta[mac]["device_type"] = meta["device_type"]
+                if meta.get("switch_port"): mac_meta[mac]["switch_port"] = meta["switch_port"]
+
+        def _apply_meta(ip, source_meta):
+            if ip not in direct:
+                direct[ip] = {"ip": ip}
+            meta = direct[ip]
+            if not meta.get("os_name") and source_meta.get("os_name"): meta["os_name"] = source_meta["os_name"]
+            if not meta.get("device_type") and source_meta.get("device_type"): meta["device_type"] = source_meta["device_type"]
+            if not meta.get("switch_port") and source_meta.get("switch_port"): meta["switch_port"] = source_meta["switch_port"]
+
+        for ip, mac in macs.items():
+            if mac in mac_meta:
+                _apply_meta(ip, mac_meta[mac])
+                
+        for ip, name in names.items():
+            if name in host_meta:
+                _apply_meta(ip, host_meta[name])
+                
+        return direct
     except sqlite3.OperationalError:
         # Table might not exist during migration/first run
         return {}
@@ -384,6 +428,15 @@ def internal_graph_data(range_key: str, start: int | None = None, end: int | Non
     is_lan = make_is_lan_func(conn)
     names = _hostnames(conn)
     metadata = _ip_metadata(conn)
+    try:
+        macs = {row["ip"]: row["mac"] for row in conn.execute("SELECT ip, mac FROM ip_mac_mapping")}
+    except sqlite3.OperationalError:
+        macs = {}
+
+    def get_group_key(ip):
+        mac = macs.get(ip)
+        name = names.get(ip, ip)
+        return mac if mac else name
 
     rows = conn.execute(
         """SELECT src_ip, dst_ip, SUM(bytes) AS bytes
@@ -406,52 +459,52 @@ def internal_graph_data(range_key: str, start: int | None = None, end: int | Non
         if not is_lan(src) or not is_lan(dst):
             continue
 
-        src_id = names.get(src, src)
-        dst_id = names.get(dst, dst)
+        src_id = get_group_key(src)
+        dst_id = get_group_key(dst)
 
         if src_id == dst_id:
             continue
 
-        edge_key = (src_id, dst_id)
+        edge_key = tuple(sorted([src_id, dst_id]))
         edge_bytes[edge_key] = edge_bytes.get(edge_key, 0) + total
 
         node_bytes[src_id] = node_bytes.get(src_id, 0) + total
-        if src_id not in node_ips:
-            node_ips[src_id] = set()
-        node_ips[src_id].add(src)
+        node_ips.setdefault(src_id, set()).add(src)
 
         node_bytes[dst_id] = node_bytes.get(dst_id, 0) + total
-        if dst_id not in node_ips:
-            node_ips[dst_id] = set()
-        node_ips[dst_id].add(dst)
+        node_ips.setdefault(dst_id, set()).add(dst)
 
     edges = []
     for (s, t), total in edge_bytes.items():
-        edges.append({
-            "data": {
-                "source": s,
-                "target": t,
-                "bytes": total
-            }
-        })
+        edges.append({"data": {"source": s, "target": t, "bytes": total}})
 
     nodes = []
-    for host_id, total in node_bytes.items():
-        nodes.append({
-            "data": {
-                "id": host_id, 
-                "label": host_id, 
-                "ips": list(node_ips[host_id]),
-                "bytes": total,
-                "threat_level": 0,
-                "is_known_good": 0,
-                "is_lan": True,
-                **_url_category_fields({}, {}),
-            }
-        })
+    for node_id, total in node_bytes.items():
+        ips = list(node_ips[node_id])
+        ips.sort(key=lambda x: (0 if ":" not in x else 1, x))
+        primary_ip = ips[0]
+        
+        label = names.get(primary_ip)
+        if not label:
+            for i in ips:
+                if i in names:
+                    label = names[i]
+                    break
+        if not label:
+            label = primary_ip
+
+        nodes.append({"data": {
+            "id": node_id,
+            "label": label,
+            "bytes": total,
+            "ip": primary_ip,
+            "all_ips": ips,
+            "device_type": metadata.get(primary_ip, {}).get("device_type"),
+            "os_name": metadata.get(primary_ip, {}).get("os_name"),
+            "switch_port": metadata.get(primary_ip, {}).get("switch_port"),
+        }})
 
     return {"nodes": nodes, "edges": edges}
-
 
 def _scope(ip: str) -> str:
     try:
@@ -499,24 +552,35 @@ def _is_internet_ip(ip: str) -> bool:
     )
 
 
-def _local_ipv6_prefixes(ips: set[str]) -> set[int]:
-    """/64 prefixes seen on EUI-64-derived addresses - i.e. the LAN's own
-    globally-routed IPv6 prefix(es). FritzBox-delegated /64s are public
-    addresses but still LAN-local, not "internet"."""
+def _local_ipv6_prefixes(conn: sqlite3.Connection) -> set[int]:
     prefixes = set()
-    for ip in ips:
-        try:
-            addr = ipaddress.ip_address(ip)
-        except ValueError:
-            continue
-        if addr.version != 6 or addr.is_link_local or addr.is_multicast:
-            continue
-        iid = addr.packed[8:]
-        if iid[3:5] == b"\xff\xfe":
-            prefixes.add(int(addr) >> 64)
+    
+    # 1. Any IPv6 that has a known MAC address from NDP sniffing is definitely local
+    try:
+        for row in conn.execute("SELECT ip FROM ip_mac_mapping"):
+            try:
+                addr = ipaddress.ip_address(row["ip"])
+                if addr.version == 6 and not addr.is_link_local and not addr.is_multicast:
+                    prefixes.add(int(addr) >> 64)
+            except ValueError:
+                pass
+    except sqlite3.OperationalError:
+        pass
+        
+    # 2. Any IPv6 with a local DNS suffix is definitely local
+    try:
+        for row in conn.execute("SELECT ip, hostname FROM hostnames"):
+            if row["hostname"] and (".lan.example" in row["hostname"] or ".local" in row["hostname"]):
+                try:
+                    addr = ipaddress.ip_address(row["ip"])
+                    if addr.version == 6 and not addr.is_link_local and not addr.is_multicast:
+                        prefixes.add(int(addr) >> 64)
+                except ValueError:
+                    pass
+    except sqlite3.OperationalError:
+        pass
+        
     return prefixes
-
-
 
 _cached_v6_prefixes = None
 _cached_v6_time = 0
@@ -526,8 +590,7 @@ def make_is_lan_func(conn):
     import time
     now = time.time()
     if _cached_v6_prefixes is None or now - _cached_v6_time > 3600:
-        all_ips = _all_seen_ips(conn)
-        _cached_v6_prefixes = _local_ipv6_prefixes(all_ips)
+        _cached_v6_prefixes = _local_ipv6_prefixes(conn)
         _cached_v6_time = now
 
     local_v6 = _cached_v6_prefixes
@@ -628,9 +691,19 @@ def topology_data(range_key: str, start: int | None = None, end: int | None = No
     names = _hostnames(conn)
     categories = {row["id"]: row for row in conn.execute("SELECT id, name, color FROM device_categories")}
     assignments = _device_category_assignments(conn)
-    device_ips = {ip for ip in _all_seen_ips(conn) if _is_device_ip(ip)}
+    is_lan = make_is_lan_func(conn)
+    device_ips = {ip for ip in _all_seen_ips(conn) if is_lan(ip) and str(ip) != GATEWAY_IP}
     metadata = _ip_metadata(conn)
     url_cats = _url_categories(conn)
+    try:
+        macs = {row["ip"]: row["mac"] for row in conn.execute("SELECT ip, mac FROM ip_mac_mapping")}
+    except sqlite3.OperationalError:
+        macs = {}
+
+    def get_group_key(ip):
+        mac = macs.get(ip)
+        name = names.get(ip, ip)
+        return mac if mac else name
 
     rows = conn.execute(
         """SELECT src_ip, dst_ip, SUM(bytes) AS bytes
@@ -641,21 +714,36 @@ def topology_data(range_key: str, start: int | None = None, end: int | None = No
     ).fetchall()
     conn.close()
 
-    down_bytes: dict[str, int] = {}  # gateway -> device (download for device)
-    up_bytes: dict[str, int] = {}    # device -> gateway (upload for device)
+    groups = {}
+    for ip in device_ips:
+        gk = get_group_key(ip)
+        groups.setdefault(gk, []).append(ip)
+
+    ip_to_group = {}
+    group_primary = {}
+    for gk, ips in groups.items():
+        ips.sort(key=lambda x: (0 if ":" not in x else 1, x))
+        primary = ips[0]
+        group_primary[gk] = primary
+        for i in ips:
+            ip_to_group[i] = gk
+
+    down_bytes: dict[str, int] = {}
+    up_bytes: dict[str, int] = {}
     for row in rows:
         if row["src_ip"] == GATEWAY_IP:
             other, target = row["dst_ip"], down_bytes
         else:
             other, target = row["src_ip"], up_bytes
-        if other not in device_ips:
+        if other not in ip_to_group:
             continue
-        target[other] = target.get(other, 0) + row["bytes"]
+        gk = ip_to_group[other]
+        target[gk] = target.get(gk, 0) + row["bytes"]
 
     edge_bytes = {
-        ip: down_bytes.get(ip, 0) + up_bytes.get(ip, 0)
-        for ip in device_ips
-        if down_bytes.get(ip, 0) + up_bytes.get(ip, 0) > 0
+        gk: down_bytes.get(gk, 0) + up_bytes.get(gk, 0)
+        for gk in groups
+        if down_bytes.get(gk, 0) + up_bytes.get(gk, 0) > 0
     }
 
     duration = max(1, end_ts - start_ts)
@@ -667,28 +755,42 @@ def topology_data(range_key: str, start: int | None = None, end: int | None = No
         "id": GATEWAY_IP, "label": "FritzBox", "gateway": True, "bytes": 0,
         **_url_category_fields(metadata.get(GATEWAY_IP, {}), url_cats),
     }}]
-    for ip in sorted(device_ips):
-        d, u = down_bytes.get(ip, 0), up_bytes.get(ip, 0)
-        cat_id = assignments.get(ip)
+    
+    for gk in groups:
+        if gk not in edge_bytes:
+            continue
+        primary_ip = group_primary[gk]
+        ips = groups[gk]
+        d, u = down_bytes.get(gk, 0), up_bytes.get(gk, 0)
+        cat_id = assignments.get(primary_ip)
         cat = categories.get(cat_id) if cat_id else None
+        
+        label = names.get(primary_ip)
+        if not label:
+            for i in ips:
+                if i in names:
+                    label = names[i]
+                    break
+        if not label:
+            label = primary_ip
+
         nodes.append({"data": {
-            "id": ip, "label": names.get(ip, ip), "gateway": False,
-            "bytes": edge_bytes.get(ip, 0),
+            "id": gk, "label": label, "gateway": False,
+            "bytes": edge_bytes.get(gk, 0),
             "down_bytes": d, "up_bytes": u,
             "down_kbps": _kbps(d), "up_kbps": _kbps(u),
             "category_id": cat_id,
             "category_name": cat["name"] if cat else None,
             "category_color": cat["color"] if cat else None,
-            **_url_category_fields(metadata.get(ip, {}), url_cats),
+            **_url_category_fields(metadata.get(primary_ip, {}), url_cats),
         }})
 
     edges = [
-        {"data": {"id": f"gw-{ip}", "source": GATEWAY_IP, "target": ip, "bytes": b}}
-        for ip, b in edge_bytes.items()
+        {"data": {"id": f"gw-{gk}", "source": GATEWAY_IP, "target": gk, "bytes": b}}
+        for gk, b in edge_bytes.items()
     ]
 
     return {"nodes": nodes, "edges": edges}
-
 
 def protocol_breakdown(range_key: str, start: int | None = None, end: int | None = None) -> list[dict]:
     start_ts, end_ts = get_time_bounds(range_key, start, end)
@@ -745,16 +847,48 @@ def wan_traffic(range_key: str, start: int | None = None, end: int | None = None
 
 
 def _device_category_assignments(conn: sqlite3.Connection) -> dict[str, int]:
-    return {
+    direct = {
         row["ip"]: row["category_id"]
         for row in conn.execute("SELECT ip, category_id FROM device_category_assignments")
     }
+    
+    names = _hostnames(conn)
+    try:
+        macs = {row["ip"]: row["mac"] for row in conn.execute("SELECT ip, mac FROM ip_mac_mapping")}
+    except sqlite3.OperationalError:
+        macs = {}
+    
+    # Share category across IPs that have the same MAC or Hostname
+    host_cats = {}
+    mac_cats = {}
+    for ip, cat_id in direct.items():
+        name = names.get(ip)
+        if name and name != ip:
+            host_cats[name] = cat_id
+        mac = macs.get(ip)
+        if mac:
+            mac_cats[mac] = cat_id
+            
+    for ip, mac in macs.items():
+        if ip not in direct and mac in mac_cats:
+            direct[ip] = mac_cats[mac]
+            
+    for ip, name in names.items():
+        if ip not in direct and name in host_cats:
+            direct[ip] = host_cats[name]
+            
+    return direct
 
 
 def device_list(new_days: int = 2) -> list[dict]:
     cutoff_new = int(time.time()) - new_days * 86400
     conn = get_conn()
+    is_lan = make_is_lan_func(conn)
     names = _hostnames(conn)
+    try:
+        macs = {row["ip"]: row["mac"] for row in conn.execute("SELECT ip, mac FROM ip_mac_mapping")}
+    except sqlite3.OperationalError:
+        macs = {}
     categories = {row["id"]: row for row in conn.execute("SELECT id, name, color FROM device_categories")}
     assignments = _device_category_assignments(conn)
     metadata = _ip_metadata(conn)
@@ -767,25 +901,59 @@ def device_list(new_days: int = 2) -> list[dict]:
     ).fetchall()
     conn.close()
 
-    devices = []
+    groups = {}
     for row in rows:
-        if not _is_device_ip(row["ip"]):
+        ip = row["ip"]
+        if not is_lan(ip) or str(ip) == GATEWAY_IP:
             continue
-        cat_id = assignments.get(row["ip"])
+            
+        mac = macs.get(ip)
+        name = names.get(ip, ip)
+        group_key = mac if mac else name
+        
+        if group_key not in groups:
+            groups[group_key] = {
+                "ips": [],
+                "first_seen": row["first_seen"],
+                "last_seen": row["last_seen"],
+                "is_new": row["first_seen"] >= cutoff_new
+            }
+        
+        g = groups[group_key]
+        g["ips"].append(ip)
+        g["first_seen"] = min(g["first_seen"], row["first_seen"])
+        g["last_seen"] = max(g["last_seen"], row["last_seen"])
+        g["is_new"] = g["is_new"] and (row["first_seen"] >= cutoff_new)
+
+    devices = []
+    for g in groups.values():
+        g["ips"].sort(key=lambda x: (0 if ":" not in x else 1, x))
+        primary_ip = g["ips"][0]
+        
+        cat_id = assignments.get(primary_ip)
         cat = categories.get(cat_id) if cat_id else None
+        meta = metadata.get(primary_ip, {})
+        
+        ip_display = primary_ip
+        if len(g["ips"]) > 1:
+            ip_display = f"{primary_ip} (+{len(g['ips'])-1})"
+            
         devices.append({
-            "ip": row["ip"],
-            "hostname": names.get(row["ip"], row["ip"]),
-            "first_seen": row["first_seen"],
-            "last_seen": row["last_seen"],
-            "is_new": row["first_seen"] >= cutoff_new,
+            "ip": primary_ip,
+            "ip_display": ip_display,
+            "all_ips": g["ips"],
+            "hostname": names.get(primary_ip, primary_ip),
+            "first_seen": g["first_seen"],
+            "last_seen": g["last_seen"],
+            "is_new": g["is_new"],
             "category_id": cat_id,
             "category_name": cat["name"] if cat else None,
             "category_color": cat["color"] if cat else None,
-            "switch_port": metadata.get(row["ip"], {}).get("switch_port"),
-            "os_name": metadata.get(row["ip"], {}).get("os_name"),
-            "device_type": metadata.get(row["ip"], {}).get("device_type")
+            "switch_port": meta.get("switch_port"),
+            "os_name": meta.get("os_name"),
+            "device_type": meta.get("device_type")
         })
+
     return sorted(devices, key=lambda d: d["first_seen"], reverse=True)
 
 
@@ -1335,3 +1503,37 @@ def sources_status():
         "record_count": None, "status": geoip_status, "message": None, "interval_seconds": None,
     })
     return result
+
+
+def alerts_aggregated(hours: int, bucket_minutes: int) -> list[dict]:
+    import time
+    conn = get_conn()
+    now = int(time.time())
+    cutoff = now - (hours * 3600)
+    cycle_secs = bucket_minutes * 60
+    
+    # Bucket calculation: cutoff + ((timestamp - cutoff) / cycle_secs) * cycle_secs
+    # SQLite math: cutoff + ((timestamp - cutoff) / cycle_secs) * cycle_secs
+    query = f"""
+        SELECT 
+            {cutoff} + ((timestamp - {cutoff}) / {cycle_secs}) * {cycle_secs} AS bucket_start,
+            source,
+            severity,
+            COUNT(*) as count
+        FROM security_alerts
+        WHERE timestamp >= {cutoff}
+        GROUP BY bucket_start, source, severity
+    """
+    
+    rows = conn.execute(query).fetchall()
+    conn.close()
+    
+    results = []
+    for r in rows:
+        results.append({
+            "bucket_start": r[0],
+            "source": r[1],
+            "severity": r[2],
+            "count": r[3]
+        })
+    return results

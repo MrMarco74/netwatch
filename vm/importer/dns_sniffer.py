@@ -10,7 +10,7 @@ import sqlite3
 import time
 import math
 from pathlib import Path
-from scapy.all import sniff, DNS, DNSRR, IP, IPv6
+from scapy.all import sniff, DNS, DNSRR, IP, IPv6, ARP, ICMPv6ND_NA, ICMPv6ND_NS, Ether
 
 DB_PATH = Path(os.environ.get("NETWATCH_DB", "/var/lib/netwatch/flows.db"))
 INTERFACE = os.environ.get("NETWATCH_INTERFACE", "enx6c1ff76157a7")
@@ -31,6 +31,7 @@ def calculate_entropy(data):
 dga_alerts = []
 
 cache = {}
+mac_cache = {}
 last_flush = time.time()
 tranco_cache = set()
 last_tranco_load = 0
@@ -60,8 +61,8 @@ def get_db_connection():
     return conn
 
 def flush_cache():
-    global cache, last_flush
-    if not cache:
+    global cache, mac_cache, last_flush
+    if not cache and not mac_cache:
         return
         
     now = int(time.time())
@@ -84,10 +85,20 @@ def flush_cache():
                domain=excluded.domain, is_known_good=MAX(ip_metadata.is_known_good, excluded.is_known_good), updated_at=excluded.updated_at""",
             rows_with_good
         )
+        
+        if mac_cache:
+            conn.execute("CREATE TABLE IF NOT EXISTS ip_mac_mapping (ip TEXT PRIMARY KEY, mac TEXT, updated_at INTEGER)")
+            mac_rows = [(ip, mac, now) for ip, mac in mac_cache.items()]
+            conn.executemany(
+                "INSERT INTO ip_mac_mapping (ip, mac, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(ip) DO UPDATE SET mac=excluded.mac, updated_at=excluded.updated_at",
+                mac_rows
+            )
+            
         conn.commit()
         conn.close()
     except Exception as e:
-        print(f"Failed to flush DNS cache to DB: {e}")
+        print(f"Failed to flush DNS/MAC cache to DB: {e}")
         
     
     if dga_alerts:
@@ -108,13 +119,26 @@ def flush_cache():
         dga_alerts.clear()
 
     cache.clear()
+    mac_cache.clear()
     last_flush = time.time()
 
 def dns_callback(packet):
-    global cache, last_flush
+    global cache, mac_cache, last_flush
     
-    # We only care about DNS responses (qr == 1)
+    # Process MAC Addresses via ARP and NDP
+    if ARP in packet and packet[ARP].op in (1, 2):
+        ip = packet[ARP].psrc
+        mac = packet[ARP].hwsrc
+        mac_cache[ip] = mac
+    elif IPv6 in packet and (ICMPv6ND_NA in packet or ICMPv6ND_NS in packet):
+        ip = packet[IPv6].src
+        if Ether in packet and ip != "::":
+            mac_cache[ip] = packet[Ether].src
+            
+    # We only care about DNS responses (qr == 1) for the rest
     if not packet.haslayer(DNS) or packet[DNS].qr == 0:
+        if len(cache) >= UPDATE_BATCH_SIZE or len(mac_cache) >= UPDATE_BATCH_SIZE or (time.time() - last_flush) > UPDATE_INTERVAL:
+            flush_cache()
         return
         
     dns = packet[DNS]
@@ -153,7 +177,7 @@ def dns_callback(packet):
                     pass
 
     # Flush if we have enough records or enough time passed
-    if len(cache) >= UPDATE_BATCH_SIZE or (time.time() - last_flush) > UPDATE_INTERVAL:
+    if len(cache) >= UPDATE_BATCH_SIZE or len(mac_cache) >= UPDATE_BATCH_SIZE or (time.time() - last_flush) > UPDATE_INTERVAL:
         flush_cache()
 
 def main():
@@ -161,9 +185,8 @@ def main():
     if not DB_PATH.exists():
         print(f"Warning: Database {DB_PATH} not found. Waiting for importer...")
         
-    # BPF filter for DNS traffic (only responses from server port 53)
-    # Using 'src port 53' captures traffic coming from a DNS server
-    sniff(iface=INTERFACE, filter="udp src port 53", prn=dns_callback, store=0)
+    # BPF filter for DNS traffic + ARP + ICMPv6 (NDP)
+    sniff(iface=INTERFACE, filter="udp src port 53 or arp or icmp6", prn=dns_callback, store=0)
 
 if __name__ == "__main__":
     main()
