@@ -617,7 +617,7 @@ def internet_talkers(range_key: str, limit: int = 10, device: str = None, start:
     conn = get_conn()
     names = _hostnames(conn)
     all_ips = _all_seen_ips(conn)
-    local_v6_prefixes = _local_ipv6_prefixes(all_ips)
+    local_v6_prefixes = _local_ipv6_prefixes(conn)
 
     def is_lan(ip: str) -> bool:
         try:
