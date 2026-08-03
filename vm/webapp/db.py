@@ -74,6 +74,10 @@ def get_conn() -> sqlite3.Connection:
            CREATE TABLE IF NOT EXISTS device_category_assignments (
                ip          TEXT PRIMARY KEY,
                category_id INTEGER NOT NULL REFERENCES device_categories(id) ON DELETE CASCADE
+           );
+           CREATE TABLE IF NOT EXISTS settings (
+               key   TEXT PRIMARY KEY,
+               value TEXT
            );"""
     )
     ensure_categorization_schema(conn)
@@ -1466,6 +1470,24 @@ def toggle_known_good_rule(rule_id: int, is_active: int) -> bool:
     conn.commit()
     conn.close()
     return updated
+
+
+def get_setting(key: str, default: str | None = None) -> str | None:
+    conn = get_conn()
+    row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+    conn.close()
+    return row["value"] if row else default
+
+
+def set_setting(key: str, value: str | None) -> None:
+    conn = get_conn()
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES (?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        (key, value),
+    )
+    conn.commit()
+    conn.close()
 
 def sources_status():
     """Return feed_status rows (computed status) plus a synthetic GeoIP row, for /sources."""

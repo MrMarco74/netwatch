@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Network Watcher — Einstellungen</title>
+<script src="/static/vendor/tailwind.js"></script>
+<script src="/static/common.js"></script>
+</head>
+<body class="bg-slate-950 bg-gradient-to-br from-slate-950 via-[#0f172a] to-slate-900 text-slate-200 h-screen flex flex-col font-sans overflow-hidden">
+
+    <header class="flex flex-wrap items-center gap-4 px-4 py-3 border-b border-white/10 bg-slate-900/60 backdrop-blur-md shadow-lg z-10 sticky top-0">
+    <div class="flex items-center gap-3">
+      <h1 class="text-lg font-semibold text-white tracking-wide">Network Watcher</h1>
+    </div>
+
+    <nav class="flex items-center gap-1.5 flex-wrap">
+      <a href="/" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🌐 Weltansicht</a>
+      <a href="/internal" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🏠 LAN-Graph</a>
+      <a href="/topology" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔌 Topologie</a>
+      <a href="/client" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💻 Client</a>
+      <a href="/analysis" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Analysis</a>
+      <a href="/trends" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📈 Trends</a>
+      <a href="/map" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🗺️ Map</a>
+      <a href="/targets" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🎯 Ziele</a>
+      <a href="/captures" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">💾 Captures</a>
+      <a href="/alerts" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🚨 Alerts</a>
+      <a href="/services" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">🔍 Services</a>
+      <a href="/rules" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">✅ Known Good</a>
+      <a href="/clients" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">👥 Clients</a>
+      <a href="/sources" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📡 Quellen</a>
+      <a href="/docs" class="bg-slate-800/80 hover:bg-slate-700 border-slate-700 text-slate-300 hover:text-white text-xs px-2.5 py-1 rounded border transition-colors">📖 Doku</a>
+      <a href="/settings" class="bg-emerald-700/80 border-emerald-600 text-white font-medium text-xs px-2.5 py-1 rounded border transition-colors">⚙️ Einstellungen</a>
+    </nav>
+    </header>
+
+    <main class="flex-1 p-6 overflow-y-auto">
+        <div class="w-[80%] max-w-[95%] mx-auto space-y-6">
+            <div>
+                <h2 class="text-2xl font-bold text-white mb-2 flex items-center gap-2">
+                    <span class="text-emerald-500">⚙️</span> Einstellungen
+                </h2>
+                <p class="text-slate-400 text-sm">Konfiguriert den Ollama-Proxy, der von der KI-Analyse (<a href="/analysis" class="underline hover:text-slate-300">Analysis</a>) und der Anomalie-Suche genutzt wird.</p>
+            </div>
+
+            <!-- Connection -->
+            <div class="bg-slate-900 border border-slate-700 rounded-xl p-4 shadow-lg space-y-4">
+                <h3 class="text-lg font-medium text-white">Verbindung</h3>
+                <div class="flex flex-wrap gap-4 items-end">
+                    <div class="flex-1 min-w-[280px]">
+                        <label class="block text-xs text-slate-400 mb-1">Ollama Proxy URL</label>
+                        <input type="text" id="s_url" placeholder="http://worker.lan.example:11435" class="bg-slate-800 border border-slate-700 rounded px-3 py-1.5 text-sm w-full">
+                    </div>
+                    <div class="flex-1 min-w-[240px]">
+                        <label class="block text-xs text-slate-400 mb-1">API Token</label>
+                        <input type="password" id="s_token" placeholder="(optional)" class="bg-slate-800 border border-slate-700 rounded px-3 py-1.5 text-sm w-full">
+                    </div>
+                    <button onclick="testConnection()" class="bg-slate-700 hover:bg-slate-600 text-white rounded px-4 py-1.5 text-sm transition-colors whitespace-nowrap">
+                        Verbindung testen
+                    </button>
+                </div>
+                <div id="test-result" class="text-sm"></div>
+            </div>
+
+            <!-- Model curation -->
+            <div class="bg-slate-900 border border-slate-700 rounded-xl p-4 shadow-lg space-y-4">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-lg font-medium text-white">Modelle</h3>
+                    <button onclick="loadModels()" class="bg-slate-700 hover:bg-slate-600 text-white rounded px-4 py-1.5 text-sm transition-colors">
+                        Modelle laden
+                    </button>
+                </div>
+
+                <div>
+                    <label class="block text-xs text-slate-400 mb-1">Aktives Modell (für Analyse)</label>
+                    <select id="s_active_model" class="bg-slate-800 border border-slate-700 rounded px-3 py-1.5 text-sm w-full max-w-md">
+                        <option value="">— Modelle zuerst laden —</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label class="block text-xs text-slate-400 mb-2">Kuratierung — nur angehakte Modelle erscheinen oben in der Auswahl</label>
+                    <div id="model-curation" class="grid grid-cols-2 md:grid-cols-3 gap-2 text-sm">
+                        <span class="text-slate-500">Keine Modelle geladen.</span>
+                    </div>
+                </div>
+            </div>
+
+            <div>
+                <button onclick="saveSettings()" class="bg-indigo-600 hover:bg-indigo-500 text-white rounded px-6 py-2 text-sm font-medium transition-colors">
+                    Speichern
+                </button>
+                <span id="save-result" class="text-sm ml-3"></span>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        let allModels = [];
+        let curatedSet = new Set();
+
+        function rebuildActiveModelSelect(preferredValue) {
+            const sel = document.getElementById('s_active_model');
+            const curated = allModels.filter(m => curatedSet.has(m));
+            if (curated.length === 0) {
+                sel.innerHTML = '<option value="">— keine Modelle kuratiert —</option>';
+                return;
+            }
+            sel.innerHTML = curated.map(m => `<option value="${m}">${m}</option>`).join('');
+            if (preferredValue && curated.includes(preferredValue)) {
+                sel.value = preferredValue;
+            }
+        }
+
+        function renderCuration() {
+            const el = document.getElementById('model-curation');
+            if (allModels.length === 0) {
+                el.innerHTML = '<span class="text-slate-500">Keine Modelle geladen.</span>';
+                return;
+            }
+            el.innerHTML = allModels.map(m => `
+                <label class="flex items-center gap-2 bg-slate-800/60 border border-slate-700 rounded px-2.5 py-1.5 cursor-pointer hover:bg-slate-800">
+                    <input type="checkbox" ${curatedSet.has(m) ? 'checked' : ''} onchange="toggleCuration('${m}', this.checked)">
+                    <span class="font-mono text-xs">${m}</span>
+                </label>
+            `).join('');
+        }
+
+        function toggleCuration(model, checked) {
+            if (checked) curatedSet.add(model); else curatedSet.delete(model);
+            const currentActive = document.getElementById('s_active_model').value;
+            rebuildActiveModelSelect(currentActive);
+        }
+
+        async function loadModels() {
+            const url = document.getElementById('s_url').value.trim();
+            const token = document.getElementById('s_token').value.trim();
+            const resultEl = document.getElementById('test-result');
+            try {
+                const params = new URLSearchParams();
+                if (url) params.set('url', url);
+                if (token) params.set('token', token);
+                const res = await fetch(`/api/settings/models?${params}`);
+                if (!res.ok) {
+                    const err = await res.json().catch(() => ({}));
+                    resultEl.innerHTML = `<span class="text-rose-400">Fehler beim Laden: ${err.detail || res.status}</span>`;
+                    return;
+                }
+                const data = await res.json();
+                allModels = data.models || [];
+                // First load with no prior curation: default to everything curated.
+                if (curatedSet.size === 0) {
+                    allModels.forEach(m => curatedSet.add(m));
+                }
+                renderCuration();
+                rebuildActiveModelSelect(document.getElementById('s_active_model').value);
+                resultEl.innerHTML = `<span class="text-emerald-400">${allModels.length} Modelle geladen.</span>`;
+            } catch (err) {
+                resultEl.innerHTML = `<span class="text-rose-400">Fehler: ${err}</span>`;
+            }
+        }
+
+        async function testConnection() {
+            const url = document.getElementById('s_url').value.trim();
+            const token = document.getElementById('s_token').value.trim();
+            const resultEl = document.getElementById('test-result');
+            resultEl.innerHTML = '<span class="text-slate-400">Teste...</span>';
+            try {
+                const res = await fetch('/api/settings/test', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ollama_url: url, ollama_token: token || null})
+                });
+                const data = await res.json();
+                if (data.status === 'ok') {
+                    resultEl.innerHTML = `<span class="text-emerald-400">✓ Verbunden — ${data.model_count} Modelle verfügbar.</span>`;
+                } else {
+                    resultEl.innerHTML = `<span class="text-rose-400">✗ ${data.detail}</span>`;
+                }
+            } catch (err) {
+                resultEl.innerHTML = `<span class="text-rose-400">✗ ${err}</span>`;
+            }
+        }
+
+        async function saveSettings() {
+            const payload = {
+                ollama_url: document.getElementById('s_url').value.trim(),
+                ollama_token: document.getElementById('s_token').value.trim() || null,
+                ollama_model: document.getElementById('s_active_model').value || null,
+                curated_models: Array.from(curatedSet),
+            };
+            const resultEl = document.getElementById('save-result');
+            try {
+                const res = await fetch('/api/settings', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(payload)
+                });
+                if (res.ok) {
+                    resultEl.innerHTML = '<span class="text-emerald-400">Gespeichert.</span>';
+                } else {
+                    resultEl.innerHTML = '<span class="text-rose-400">Fehler beim Speichern.</span>';
+                }
+            } catch (err) {
+                resultEl.innerHTML = `<span class="text-rose-400">Fehler: ${err}</span>`;
+            }
+        }
+
+        async function loadCurrentSettings() {
+            const res = await fetch('/api/settings');
+            const s = await res.json();
+            document.getElementById('s_url').value = s.ollama_url || '';
+            document.getElementById('s_token').value = s.ollama_token || '';
+            curatedSet = new Set(s.curated_models || []);
+            await loadModels();
+            rebuildActiveModelSelect(s.ollama_model);
+        }
+
+        loadCurrentSettings();
+    </script>
+</body>
+</html>

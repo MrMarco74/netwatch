@@ -19,8 +19,25 @@ app = FastAPI(title="Network Watcher", docs_url="/api/docs", redoc_url="/api/red
 templates = Jinja2Templates(directory="templates")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
-OLLAMA_URL = os.environ.get("NETWATCH_OLLAMA_URL", "http://worker.lan.example:11435")
-OLLAMA_MODEL = os.environ.get("NETWATCH_OLLAMA_MODEL", "qwen2.5:14b")
+OLLAMA_URL_DEFAULT = os.environ.get("NETWATCH_OLLAMA_URL", "http://worker.lan.example:11435")
+OLLAMA_MODEL_DEFAULT = os.environ.get("NETWATCH_OLLAMA_MODEL", "qwen2.5:14b")
+OLLAMA_TOKEN_DEFAULT = os.environ.get("NETWATCH_OLLAMA_TOKEN", "")
+
+
+def get_ollama_config() -> dict:
+    """Saved settings (via /settings page) win over the env-var defaults --
+    same fallback relationship as every other env-configured constant here,
+    just made runtime-editable instead of requiring a redeploy."""
+    return {
+        "ollama_url": db.get_setting("ollama_url", OLLAMA_URL_DEFAULT),
+        "ollama_token": db.get_setting("ollama_token", OLLAMA_TOKEN_DEFAULT),
+        "ollama_model": db.get_setting("ollama_model", OLLAMA_MODEL_DEFAULT),
+        "curated_models": json.loads(db.get_setting("curated_models", "[]") or "[]"),
+    }
+
+
+def _ollama_headers(token: str) -> dict:
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 ANALYSIS_SYSTEM_PROMPT = """\
 Du bist ein Security-Analyst und untersuchst NetFlow-Metadaten (Quelle/Ziel-IP \
@@ -97,6 +114,11 @@ def docs(request: Request):
 @app.get("/clients", response_class=HTMLResponse)
 def clients_view(request: Request):
     return templates.TemplateResponse(request, "clients.html", {})
+
+
+@app.get("/settings", response_class=HTMLResponse)
+def settings_view(request: Request):
+    return templates.TemplateResponse(request, "settings.html", {})
 
 
 @app.get("/api/graph")
@@ -311,9 +333,10 @@ def format_summary_as_text(summary: dict) -> str:
 
 @app.post("/api/analyze")
 async def api_analyze(range: str = Query("1h", pattern="^(5m|1h|24h|7d|30d|custom)$"), start: int = None, end: int = None):
+    cfg = get_ollama_config()
     summary = db.analysis_summary(range, start=start, end=end)
     if summary["totals"]["flow_count"] == 0:
-        return {"model": OLLAMA_MODEL, "summary": "Keine Flows in diesem Zeitraum.", "findings": []}
+        return {"model": cfg["ollama_model"], "summary": "Keine Flows in diesem Zeitraum.", "findings": []}
 
     user_prompt = (
         "Hier sind die Verkehrsdaten:\n\n" + format_summary_as_text(summary)
@@ -322,9 +345,10 @@ async def api_analyze(range: str = Query("1h", pattern="^(5m|1h|24h|7d|30d|custo
     try:
         async with httpx.AsyncClient(timeout=180) as client:
             resp = await client.post(
-                f"{OLLAMA_URL}/api/chat",
+                f"{cfg['ollama_url']}/api/chat",
+                headers=_ollama_headers(cfg["ollama_token"]),
                 json={
-                    "model": OLLAMA_MODEL,
+                    "model": cfg["ollama_model"],
                     "format": "json",
                     "messages": [
                         {"role": "system", "content": ANALYSIS_SYSTEM_PROMPT},
@@ -345,7 +369,7 @@ async def api_analyze(range: str = Query("1h", pattern="^(5m|1h|24h|7d|30d|custo
 
     findings = result.get("findings") or []
     return {
-        "model": OLLAMA_MODEL,
+        "model": cfg["ollama_model"],
         "summary": result.get("summary", ""),
         "findings": [
             {
@@ -564,3 +588,67 @@ def delete_rule(rule_id: int):
 def toggle_rule(rule_id: int, is_active: int = Query(..., ge=0, le=1)):
     success = db.toggle_known_good_rule(rule_id, is_active)
     return {"status": "updated" if success else "not_found"}
+
+
+class OllamaSettings(BaseModel):
+    ollama_url: str
+    ollama_token: str | None = None
+    ollama_model: str | None = None
+    curated_models: list[str] | None = None
+
+
+class OllamaTestRequest(BaseModel):
+    ollama_url: str
+    ollama_token: str | None = None
+
+
+async def _fetch_ollama_models(url: str, token: str | None) -> list[str]:
+    """GET {url}/api/tags -- the native-Ollama model catalog endpoint that
+    llmproxy also implements (merged across its upstreams), so this works
+    against either a bare Ollama instance or llmproxy in front of it."""
+    async with httpx.AsyncClient(timeout=10) as client:
+        resp = await client.get(f"{url.rstrip('/')}/api/tags", headers=_ollama_headers(token or ""))
+        resp.raise_for_status()
+        data = resp.json()
+    return sorted(m["name"] for m in data.get("models", []))
+
+
+@app.get("/api/settings")
+def api_get_settings():
+    return get_ollama_config()
+
+
+@app.post("/api/settings")
+def api_save_settings(settings: OllamaSettings):
+    db.set_setting("ollama_url", settings.ollama_url)
+    db.set_setting("ollama_token", settings.ollama_token or "")
+    if settings.ollama_model:
+        db.set_setting("ollama_model", settings.ollama_model)
+    if settings.curated_models is not None:
+        db.set_setting("curated_models", json.dumps(settings.curated_models))
+    return {"status": "saved"}
+
+
+@app.get("/api/settings/models")
+async def api_settings_models(url: str | None = None, token: str | None = None):
+    """Model catalog for the settings page's curation list. Reads url/token
+    from query params (so the "Modelle laden" button can preview against
+    whatever's currently typed in the form, unsaved) and falls back to the
+    saved settings if omitted."""
+    cfg = get_ollama_config()
+    effective_url = url or cfg["ollama_url"]
+    effective_token = token if token is not None else cfg["ollama_token"]
+    try:
+        models = await _fetch_ollama_models(effective_url, effective_token)
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"Ollama-Proxy nicht erreichbar: {exc}")
+    return {"models": models}
+
+
+@app.post("/api/settings/test")
+async def api_settings_test(req: OllamaTestRequest):
+    try:
+        models = await _fetch_ollama_models(req.ollama_url, req.ollama_token)
+    except httpx.HTTPError as exc:
+        return {"status": "error", "detail": str(exc)}
+    return {"status": "ok", "model_count": len(models)}
