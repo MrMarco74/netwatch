@@ -15,7 +15,7 @@ from starlette.requests import Request
 import db
 import capture
 
-app = FastAPI(title="Network Watcher")
+app = FastAPI(title="Network Watcher", docs_url="/api/docs", redoc_url="/api/redoc")
 templates = Jinja2Templates(directory="templates")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
