@@ -54,10 +54,12 @@ pve: vmbr2 (IP-los, promisc) ──▶ VM 107 "netwatch" (eth1, promisc)
    Installiert softflowd, nfcapd, Python-Importer (Timer alle 5 Min) und die
    FastAPI-WebGUI (Port 8080) als systemd-Services.
 
-4. **Routine-Updates** (nur Webapp/Importer-Code):
-   ```bash
-   NETWATCH_HOST=root@<netwatch-ip> ./deploy.sh
-   ```
+4. **Routine-Updates** (Webapp/Importer-Code): laufen ausschließlich über
+   LabControl — commit → push → das `netwatch.yml`-Playbook via LabControl
+   ausführen (`lifecycle_action=update`, per `mcp__labcontrol__run_playbook`
+   oder im LabControl-Web-UI). Siehe [`CLAUDE.md`](./CLAUDE.md). Die
+   früheren `deploy.sh`/`deploy_via_pve.sh`-Skripte, die direkt per
+   `rsync`/`ssh` auf die VM geschrieben haben, wurden entfernt.
 
 ## Verifikation
 
