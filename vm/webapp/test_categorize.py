@@ -1,7 +1,7 @@
 import categorize
 
 # Vendor-only rule
-assert categorize.suggest_device_type_rule_based("DC:A6:32:11:22:33", "somehost") == "Netzwerk-Gerät"
+assert categorize.suggest_device_type_rule_based("00:15:6D:11:22:33", "somehost") == "Netzwerk-Gerät"
 
 # Vendor + hostname rule
 assert categorize.suggest_device_type_rule_based("00:16:CB:11:22:33", "Marcos-iPhone") == "Smartphone"
@@ -77,7 +77,7 @@ def test_rule_match_skips_llm_entirely():
     # If the rule-based short-circuit broke and this fell through to the
     # LLM path, the final assert below would fail because the LLM branch
     # can't produce ("Netzwerk-Gerät", "oui") -- that's what this verifies.
-    result = asyncio.run(categorize.suggest_device_type("DC:A6:32:11:22:33", "somehost", _FAKE_CFG))
+    result = asyncio.run(categorize.suggest_device_type("00:15:6D:11:22:33", "somehost", _FAKE_CFG))
     assert result == ("Netzwerk-Gerät", "oui"), result
 
 
