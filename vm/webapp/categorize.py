@@ -11,6 +11,49 @@ from oui import lookup_vendor
 
 log = logging.getLogger("netwatch.categorize")
 
+# Direct device self-announcements (DHCP vendor-class, mDNS service type,
+# SSDP device type) -- checked before RULES/OUI+hostname since these are
+# stronger evidence than inferring from vendor+name.
+MDNS_SERVICE_RULES: dict[str, str] = {
+    "_airplay._tcp": "Streaming-Gerät",
+    "_raop._tcp": "Streaming-Gerät",
+    "_googlecast._tcp": "Streaming-Gerät",
+    "_ipp._tcp": "Drucker",
+    "_printer._tcp": "Drucker",
+    "_smb._tcp": "NAS",
+    "_afpovertcp._tcp": "NAS",
+    "_homekit._tcp": "Smart-Home-Gerät",
+    "_spotify-connect._tcp": "Streaming-Gerät",
+    "_ssh._tcp": "Computer",
+}
+SSDP_DEVICE_TYPE_RULES: dict[str, str] = {
+    "mediarenderer": "Streaming-Gerät",
+    "mediaserver": "NAS",
+    "internetgatewaydevice": "Router",
+    "printer": "Drucker",
+}
+DHCP_VENDOR_CLASS_RULES: list[tuple[str, str]] = [
+    ("msft", "Computer"),
+    ("android-dhcp", "Smartphone"),
+]
+
+
+def suggest_device_type_from_fingerprint(fp: dict | None) -> str | None:
+    if not fp:
+        return None
+    for service in (fp.get("mdns_services") or "").split(","):
+        if service in MDNS_SERVICE_RULES:
+            return MDNS_SERVICE_RULES[service]
+    for dtype in (fp.get("ssdp_device_types") or "").split(","):
+        if dtype.lower() in SSDP_DEVICE_TYPE_RULES:
+            return SSDP_DEVICE_TYPE_RULES[dtype.lower()]
+    vendor_class = (fp.get("dhcp_vendor_class") or "").lower()
+    for needle, device_type in DHCP_VENDOR_CLASS_RULES:
+        if needle in vendor_class:
+            return device_type
+    return None
+
+
 # (vendor_substring_lower, hostname_regex_or_None) -> device_type.
 # First match wins. Extend as real-world hostnames/vendors show gaps --
 # not meant to be exhaustive, the LLM fallback covers the rest.
@@ -100,8 +143,12 @@ async def _suggest_device_type_llm(
 
 
 async def suggest_device_type(
-    mac: str | None, hostname: str | None, ollama_config: dict
+    mac: str | None, hostname: str | None, ollama_config: dict, fingerprint: dict | None = None
 ) -> tuple[str | None, str | None]:
+    fingerprint_result = suggest_device_type_from_fingerprint(fingerprint)
+    if fingerprint_result:
+        return fingerprint_result, "fingerprint"
+
     rule_result = suggest_device_type_rule_based(mac, hostname)
     if rule_result:
         return rule_result, "oui"

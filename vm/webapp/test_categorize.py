@@ -89,3 +89,45 @@ test_llm_fallback_non_string_device_type()
 test_rule_match_skips_llm_entirely()
 
 print("test_categorize.py (LLM fallback): OK")
+
+# --- Fingerprint rule stage (Task 5) ---
+
+# mDNS service match
+assert categorize.suggest_device_type_from_fingerprint(
+    {"mdns_services": "_airplay._tcp", "ssdp_device_types": None, "dhcp_vendor_class": None}
+) == "Streaming-Gerät"
+
+# SSDP device-type match (case-insensitive)
+assert categorize.suggest_device_type_from_fingerprint(
+    {"mdns_services": None, "ssdp_device_types": "mediarenderer", "dhcp_vendor_class": None}
+) == "Streaming-Gerät"
+
+# DHCP vendor-class substring match
+assert categorize.suggest_device_type_from_fingerprint(
+    {"mdns_services": None, "ssdp_device_types": None, "dhcp_vendor_class": "MSFT 5.0"}
+) == "Computer"
+
+# No match anywhere -> None
+assert categorize.suggest_device_type_from_fingerprint(
+    {"mdns_services": "_something-unknown._tcp", "ssdp_device_types": "SomeOtherType", "dhcp_vendor_class": "unknown-vendor"}
+) is None
+
+# Empty/None fingerprint -> None
+assert categorize.suggest_device_type_from_fingerprint(None) is None
+assert categorize.suggest_device_type_from_fingerprint({}) is None
+
+# suggest_device_type short-circuits on fingerprint match before touching
+# OUI/hostname rules or the LLM -- mac/hostname below don't match any
+# RULES entry, and no respx mock is registered, so this only passes if
+# the fingerprint check actually wins first.
+result = asyncio.run(categorize.suggest_device_type(
+    "AA:BB:CC:11:22:33", "random-host-1", _FAKE_CFG,
+    fingerprint={"mdns_services": "_airplay._tcp", "ssdp_device_types": None, "dhcp_vendor_class": None},
+))
+assert result == ("Streaming-Gerät", "fingerprint"), result
+
+# No fingerprint (default None) -> falls through to existing rule-based path unchanged
+result2 = asyncio.run(categorize.suggest_device_type("00:15:6D:11:22:33", "somehost", _FAKE_CFG))
+assert result2 == ("Netzwerk-Gerät", "oui"), result2
+
+print("test_categorize.py (fingerprint rules): OK")
