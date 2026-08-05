@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "importer"))
 from categorization_schema import ensure_categorization_schema, URL_CATEGORIES
 from device_type_schema import ensure_device_type_schema
+from device_fingerprint_schema import ensure_device_fingerprint_schema
 
 DB_PATH = Path(os.environ.get("NETWATCH_DB", "/var/lib/netwatch/flows.db"))
 
@@ -83,6 +84,7 @@ def get_conn() -> sqlite3.Connection:
     )
     ensure_categorization_schema(conn)
     ensure_device_type_schema(conn)
+    ensure_device_fingerprint_schema(conn)
     conn.commit()
     return conn
 
