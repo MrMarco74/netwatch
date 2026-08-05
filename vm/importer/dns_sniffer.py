@@ -6,11 +6,12 @@ A/AAAA records, caching the mapping in the ip_metadata table. This allows us
 to resolve cloud IPs back to the actual domains requested by devices.
 """
 import os
+import re
 import sqlite3
 import time
 import math
 from pathlib import Path
-from scapy.all import sniff, DNS, DNSRR, IP, IPv6, ARP, ICMPv6ND_NA, ICMPv6ND_NS, Ether
+from scapy.all import sniff, DNS, DNSRR, IP, IPv6, ARP, ICMPv6ND_NA, ICMPv6ND_NS, Ether, DHCP, BOOTP, UDP, Raw
 
 DB_PATH = Path(os.environ.get("NETWATCH_DB", "/var/lib/netwatch/flows.db"))
 INTERFACE = os.environ.get("NETWATCH_INTERFACE", "enx6c1ff76157a7")
@@ -33,6 +34,7 @@ dga_alerts = []
 cache = {}
 mac_cache = {}
 last_flush = time.time()
+fingerprint_cache = {}
 tranco_cache = set()
 last_tranco_load = 0
 
@@ -61,8 +63,8 @@ def get_db_connection():
     return conn
 
 def flush_cache():
-    global cache, mac_cache, last_flush
-    if not cache and not mac_cache:
+    global cache, mac_cache, last_flush, fingerprint_cache
+    if not cache and not mac_cache and not fingerprint_cache:
         return
         
     now = int(time.time())
@@ -94,7 +96,38 @@ def flush_cache():
                 "ON CONFLICT(ip) DO UPDATE SET mac=excluded.mac, updated_at=excluded.updated_at",
                 mac_rows
             )
-            
+
+        if fingerprint_cache:
+            conn.execute("""CREATE TABLE IF NOT EXISTS device_fingerprints (
+                mac                TEXT PRIMARY KEY,
+                dhcp_vendor_class  TEXT,
+                dhcp_hostname      TEXT,
+                dhcp_param_list    TEXT,
+                mdns_services      TEXT,
+                ssdp_device_types  TEXT,
+                updated_at         INTEGER NOT NULL
+            )""")
+            fp_rows = [
+                (mac, e["dhcp_vendor_class"], e["dhcp_hostname"], e["dhcp_param_list"],
+                 ",".join(sorted(e["mdns_services"])) or None,
+                 ",".join(sorted(e["ssdp_device_types"])) or None,
+                 now)
+                for mac, e in fingerprint_cache.items()
+            ]
+            conn.executemany(
+                """INSERT INTO device_fingerprints
+                   (mac, dhcp_vendor_class, dhcp_hostname, dhcp_param_list, mdns_services, ssdp_device_types, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(mac) DO UPDATE SET
+                     dhcp_vendor_class = COALESCE(excluded.dhcp_vendor_class, device_fingerprints.dhcp_vendor_class),
+                     dhcp_hostname     = COALESCE(excluded.dhcp_hostname, device_fingerprints.dhcp_hostname),
+                     dhcp_param_list   = COALESCE(excluded.dhcp_param_list, device_fingerprints.dhcp_param_list),
+                     mdns_services     = COALESCE(excluded.mdns_services, device_fingerprints.mdns_services),
+                     ssdp_device_types = COALESCE(excluded.ssdp_device_types, device_fingerprints.ssdp_device_types),
+                     updated_at        = excluded.updated_at""",
+                fp_rows
+            )
+
         conn.commit()
         conn.close()
     except Exception as e:
@@ -120,11 +153,34 @@ def flush_cache():
 
     cache.clear()
     mac_cache.clear()
+    fingerprint_cache.clear()
     last_flush = time.time()
 
+def _handle_dhcp(packet):
+    if not packet.haslayer(Ether):
+        return
+    mac = packet[Ether].src.upper()
+    entry = fingerprint_cache.setdefault(mac, {
+        "dhcp_vendor_class": None, "dhcp_hostname": None, "dhcp_param_list": None,
+        "mdns_services": set(), "ssdp_device_types": set(),
+    })
+    for opt in packet[DHCP].options:
+        if not isinstance(opt, tuple):
+            continue
+        name, value = opt[0], opt[1]
+        try:
+            if name == "hostname" and isinstance(value, bytes):
+                entry["dhcp_hostname"] = value.decode("utf-8", errors="replace")
+            elif name == "vendor_class_id" and isinstance(value, bytes):
+                entry["dhcp_vendor_class"] = value.decode("utf-8", errors="replace")
+            elif name == "param_req_list" and isinstance(value, list):
+                entry["dhcp_param_list"] = ",".join(str(v) for v in value)
+        except Exception:
+            pass
+
 def dns_callback(packet):
-    global cache, mac_cache, last_flush
-    
+    global cache, mac_cache, last_flush, fingerprint_cache
+
     # Process MAC Addresses via ARP and NDP
     if ARP in packet and packet[ARP].op in (1, 2):
         ip = packet[ARP].psrc
@@ -134,10 +190,13 @@ def dns_callback(packet):
         ip = packet[IPv6].src
         if Ether in packet and ip != "::":
             mac_cache[ip] = packet[Ether].src
-            
+    elif packet.haslayer(DHCP):
+        _handle_dhcp(packet)
+
     # We only care about DNS responses (qr == 1) for the rest
     if not packet.haslayer(DNS) or packet[DNS].qr == 0:
-        if len(cache) >= UPDATE_BATCH_SIZE or len(mac_cache) >= UPDATE_BATCH_SIZE or (time.time() - last_flush) > UPDATE_INTERVAL:
+        if (len(cache) >= UPDATE_BATCH_SIZE or len(mac_cache) >= UPDATE_BATCH_SIZE
+                or len(fingerprint_cache) >= UPDATE_BATCH_SIZE or (time.time() - last_flush) > UPDATE_INTERVAL):
             flush_cache()
         return
         
@@ -177,7 +236,8 @@ def dns_callback(packet):
                     pass
 
     # Flush if we have enough records or enough time passed
-    if len(cache) >= UPDATE_BATCH_SIZE or len(mac_cache) >= UPDATE_BATCH_SIZE or (time.time() - last_flush) > UPDATE_INTERVAL:
+    if (len(cache) >= UPDATE_BATCH_SIZE or len(mac_cache) >= UPDATE_BATCH_SIZE
+            or len(fingerprint_cache) >= UPDATE_BATCH_SIZE or (time.time() - last_flush) > UPDATE_INTERVAL):
         flush_cache()
 
 def main():
@@ -185,8 +245,8 @@ def main():
     if not DB_PATH.exists():
         print(f"Warning: Database {DB_PATH} not found. Waiting for importer...")
         
-    # BPF filter for DNS traffic + ARP + ICMPv6 (NDP)
-    sniff(iface=INTERFACE, filter="udp src port 53 or arp or icmp6", prn=dns_callback, store=0)
+    # BPF filter for DNS traffic + ARP + ICMPv6 (NDP) + DHCP (this task)
+    sniff(iface=INTERFACE, filter="udp src port 53 or arp or icmp6 or udp port 67 or udp port 68", prn=dns_callback, store=0)
 
 if __name__ == "__main__":
     main()
