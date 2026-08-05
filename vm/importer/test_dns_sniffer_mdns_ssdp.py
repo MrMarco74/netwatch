@@ -64,5 +64,44 @@ assert row is not None
 assert row["mdns_services"] == "_airplay._tcp", dict(row)
 assert row["ssdp_device_types"] == "MediaRenderer", dict(row)
 
+# --- Regression: malformed ancount must not crash _handle_mdns ---
+# A spoofed/malformed mDNS packet can claim more answer records (ancount)
+# than are actually present. `rr = dns.an[i]` used to sit outside the
+# try/except in _handle_mdns, so an out-of-range index raised an
+# uncaught IndexError straight out of dns_callback -- which scapy's
+# sniff(prn=...) does not catch, killing the whole daemon.
+pkt_bad = (
+    Ether(src="aa:aa:aa:aa:aa:aa")
+    / IP()
+    / UDP(sport=5353, dport=5353)
+    / DNS(qr=1, aa=1, an=DNSRR(
+        rrname="_airplay._tcp.local.", type=12, rclass=1, ttl=120,
+        rdata="LivingRoomSpeaker._airplay._tcp.local.",
+    ))
+)
+wire_pkt_bad = Ether(raw(pkt_bad))
+wire_pkt_bad[DNS].ancount = 2  # claim 2 answers, only 1 actually present
+dns_sniffer._handle_mdns(wire_pkt_bad)  # must not raise
+
+# --- Regression: QU (unicast-response-requested) mDNS responses use
+# sport=5353 but an ephemeral dport, not dport=5353. The dispatch check
+# in dns_callback must catch these too (tested here directly against
+# _handle_mdns, since that's the function the dispatch fix routes to). ---
+pkt_qu = (
+    Ether(src="22:33:44:55:66:77")
+    / IP()
+    / UDP(sport=5353, dport=54321)
+    / DNS(qr=1, aa=1, an=DNSRR(
+        rrname="_airplay._tcp.local.", type=12, rclass=1, ttl=120,
+        rdata="QUSpeaker._airplay._tcp.local.",
+    ))
+)
+wire_pkt_qu = Ether(raw(pkt_qu))
+dns_sniffer._handle_mdns(wire_pkt_qu)
+
+entry_qu = dns_sniffer.fingerprint_cache.get("22:33:44:55:66:77")
+assert entry_qu is not None, dns_sniffer.fingerprint_cache
+assert "_airplay._tcp" in entry_qu["mdns_services"], entry_qu
+
 os.unlink(db_path)
 print("test_dns_sniffer_mdns_ssdp.py: OK")

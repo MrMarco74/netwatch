@@ -3,7 +3,6 @@ import os
 import sqlite3
 import sys
 import tempfile
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -60,6 +59,28 @@ assert row["dhcp_vendor_class"] == "MSFT 5.0", dict(row)
 assert row["dhcp_param_list"] == "1,3,6,15,119,252", dict(row)
 
 assert dns_sniffer.fingerprint_cache == {}, "flush_cache() must clear fingerprint_cache"
+
+# Regression: a DHCP server reply (BOOTREPLY, op=2) echoing option 12
+# must NOT be attributed to the server's own MAC -- _handle_dhcp should
+# skip anything that isn't a client request (BOOTREQUEST, op=1).
+reply_pkt = (
+    Ether(src="11:22:33:44:55:66")
+    / IP()
+    / UDP(sport=67, dport=68)
+    / BOOTP(op=2, chaddr=b"\xaa\xbb\xcc\xdd\xee\xff")
+    / DHCP(options=[
+        ("message-type", "ack"),
+        ("hostname", "server-echoed-name"),
+        ("vendor_class_id", "some-server-vendor"),
+        "end",
+    ])
+)
+wire_reply_pkt = Ether(raw(reply_pkt))
+
+dns_sniffer._handle_dhcp(wire_reply_pkt)
+
+assert dns_sniffer.fingerprint_cache.get("11:22:33:44:55:66") is None, \
+    f"server BOOTREPLY must not create a fingerprint entry: {dns_sniffer.fingerprint_cache}"
 
 os.unlink(db_path)
 print("test_dns_sniffer_dhcp.py: OK")

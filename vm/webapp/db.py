@@ -1056,7 +1056,7 @@ def get_device_fingerprint(mac: str | None) -> dict | None:
         row = conn.execute(
             "SELECT dhcp_vendor_class, dhcp_hostname, dhcp_param_list, mdns_services, ssdp_device_types "
             "FROM device_fingerprints WHERE mac = ?",
-            (mac,),
+            (mac.upper(),),
         ).fetchone()
         return dict(row) if row else None
     finally:

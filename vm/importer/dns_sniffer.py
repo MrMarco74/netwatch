@@ -35,6 +35,21 @@ cache = {}
 mac_cache = {}
 last_flush = time.time()
 fingerprint_cache = {}
+
+
+def _default_fingerprint_entry() -> dict:
+    """Fresh (never shared) default entry for fingerprint_cache[mac].
+
+    Extracted so _handle_dhcp/_handle_mdns/_handle_ssdp can't drift out of
+    sync with each other or with the 5 keys flush_cache() unconditionally
+    indexes.
+    """
+    return {
+        "dhcp_vendor_class": None, "dhcp_hostname": None, "dhcp_param_list": None,
+        "mdns_services": set(), "ssdp_device_types": set(),
+    }
+
+
 tranco_cache = set()
 last_tranco_load = 0
 
@@ -159,11 +174,13 @@ def flush_cache():
 def _handle_dhcp(packet):
     if not packet.haslayer(Ether):
         return
+    # Only client requests (BOOTREQUEST) carry the client's own hostname/
+    # vendor-class; server replies (BOOTREPLY, op=2) can echo option 12
+    # back and would otherwise mis-attribute it to the server's MAC.
+    if not packet.haslayer(BOOTP) or packet[BOOTP].op != 1:
+        return
     mac = packet[Ether].src.upper()
-    entry = fingerprint_cache.setdefault(mac, {
-        "dhcp_vendor_class": None, "dhcp_hostname": None, "dhcp_param_list": None,
-        "mdns_services": set(), "ssdp_device_types": set(),
-    })
+    entry = fingerprint_cache.setdefault(mac, _default_fingerprint_entry())
     for opt in packet[DHCP].options:
         if not isinstance(opt, tuple):
             continue
@@ -188,10 +205,10 @@ def _handle_mdns(packet):
     dns = packet[DNS]
     found = set()
     for i in range(dns.ancount):
-        rr = dns.an[i]
-        if not isinstance(rr, DNSRR) or rr.type != 12:  # PTR
-            continue
         try:
+            rr = dns.an[i]
+            if not isinstance(rr, DNSRR) or rr.type != 12:  # PTR
+                continue
             for field in (rr.rrname, rr.rdata):
                 if isinstance(field, bytes):
                     text = field.decode("utf-8", errors="replace")
@@ -199,10 +216,7 @@ def _handle_mdns(packet):
         except Exception:
             pass
     if found:
-        entry = fingerprint_cache.setdefault(mac, {
-            "dhcp_vendor_class": None, "dhcp_hostname": None, "dhcp_param_list": None,
-            "mdns_services": set(), "ssdp_device_types": set(),
-        })
+        entry = fingerprint_cache.setdefault(mac, _default_fingerprint_entry())
         entry["mdns_services"].update(found)
 
 
@@ -225,10 +239,7 @@ def _handle_ssdp(packet):
             if m:
                 found.add(m.group(1))
     if found:
-        entry = fingerprint_cache.setdefault(mac, {
-            "dhcp_vendor_class": None, "dhcp_hostname": None, "dhcp_param_list": None,
-            "mdns_services": set(), "ssdp_device_types": set(),
-        })
+        entry = fingerprint_cache.setdefault(mac, _default_fingerprint_entry())
         entry["ssdp_device_types"].update(found)
 
 
@@ -246,7 +257,7 @@ def dns_callback(packet):
             mac_cache[ip] = packet[Ether].src
     elif packet.haslayer(DHCP):
         _handle_dhcp(packet)
-    elif packet.haslayer(UDP) and packet[UDP].dport == 5353 and packet.haslayer(DNS):
+    elif packet.haslayer(UDP) and 5353 in (packet[UDP].sport, packet[UDP].dport) and packet.haslayer(DNS):
         _handle_mdns(packet)
     elif packet.haslayer(UDP) and packet[UDP].dport == 1900:
         _handle_ssdp(packet)
@@ -255,7 +266,7 @@ def dns_callback(packet):
     # rest -- explicitly exclude port 5353 (mDNS, handled above) since
     # mDNS responses also have qr==1 and would otherwise be misparsed as
     # regular DNS answers here.
-    is_mdns = packet.haslayer(UDP) and packet[UDP].dport == 5353
+    is_mdns = packet.haslayer(UDP) and 5353 in (packet[UDP].sport, packet[UDP].dport)
     if not packet.haslayer(DNS) or packet[DNS].qr == 0 or is_mdns:
         if (len(cache) >= UPDATE_BATCH_SIZE or len(mac_cache) >= UPDATE_BATCH_SIZE
                 or len(fingerprint_cache) >= UPDATE_BATCH_SIZE or (time.time() - last_flush) > UPDATE_INTERVAL):
