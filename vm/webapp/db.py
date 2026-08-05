@@ -1044,6 +1044,25 @@ def set_device_type_suggestion(ip: str, device_type: str, source: str):
     conn.close()
 
 
+def get_device_fingerprint(mac: str | None) -> dict | None:
+    """DHCP/mDNS/SSDP signals captured for this MAC by dns_sniffer.py, if
+    any. get_conn() always ensures device_fingerprints exists (via
+    ensure_device_fingerprint_schema), so no missing-table guard is
+    needed here unlike ip_mac_mapping."""
+    if not mac:
+        return None
+    conn = get_conn()
+    try:
+        row = conn.execute(
+            "SELECT dhcp_vendor_class, dhcp_hostname, dhcp_param_list, mdns_services, ssdp_device_types "
+            "FROM device_fingerprints WHERE mac = ?",
+            (mac,),
+        ).fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
 def analysis_summary(range_key: str, limit: int = 25, start: int | None = None, end: int | None = None) -> dict:
     """Compact summary of recent traffic, suitable as LLM prompt context."""
     start_ts, end_ts = get_time_bounds(range_key, start, end)
