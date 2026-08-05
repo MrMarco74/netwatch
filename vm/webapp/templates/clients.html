@@ -248,7 +248,7 @@
                     </td>
                     <td class="p-3 font-mono text-xs text-cyan-400" title="${c.all_ips ? c.all_ips.join('\\n') : ''}">${c.ip_display || c.ip}</td>
                     <td class="p-3 whitespace-nowrap text-xs text-slate-300 editable-meta hover:bg-slate-700/50 outline-none rounded cursor-text" data-ip="${c.ip}" data-field="os_name" contenteditable="true" spellcheck="false" title="Klicken zum Bearbeiten">${c.os_name ? escapeHtml(c.os_name) : ''}</td>
-                    <td class="p-3 whitespace-nowrap text-xs text-indigo-400 editable-meta hover:bg-slate-700/50 outline-none rounded cursor-text ${c.device_type_source === 'ai' ? 'italic border border-dashed border-indigo-500/50' : ''}" data-ip="${c.ip}" data-field="device_type" contenteditable="true" spellcheck="false" title="${c.device_type_source === 'ai' ? 'KI-Vorschlag — zum Bestätigen/Ändern klicken' : 'Klicken zum Bearbeiten'}">${c.device_type ? (c.device_type_source === 'ai' ? '✨ ' : '') + escapeHtml(c.device_type) : ''}</td>
+                    <td class="p-3 whitespace-nowrap text-xs text-indigo-400" title="${c.device_type_source === 'ai' ? 'KI-Vorschlag — zum Bestätigen/Ändern klicken' : 'Klicken zum Bearbeiten'}">${c.device_type_source === 'ai' ? '<span class="mr-0.5">✨</span>' : ''}<span class="editable-meta hover:bg-slate-700/50 outline-none rounded cursor-text ${c.device_type_source === 'ai' ? 'italic border border-dashed border-indigo-500/50' : ''}" data-ip="${c.ip}" data-field="device_type" contenteditable="true" spellcheck="false">${c.device_type ? escapeHtml(c.device_type) : ''}</span></td>
                     <td class="p-3 whitespace-nowrap text-xs text-amber-500 font-mono">${c.switch_port ? escapeHtml(c.switch_port) : '<span class="text-slate-600">—</span>'}</td>
                     <td class="p-3 whitespace-nowrap text-xs text-slate-500">${fdate}</td>
                     <td class="p-3 whitespace-nowrap text-xs text-slate-300">${ldate}</td>
@@ -329,6 +329,15 @@
             } catch (err) {
                 status.textContent = 'Fehler — siehe Konsole';
                 console.error(err);
+                // The request may have died mid-batch after already writing
+                // some suggestions to the DB -- reload so those partial
+                // results aren't hidden until the user manually refreshes.
+                // Don't let a reload failure clobber the error status above.
+                try {
+                    await loadClients();
+                } catch (reloadErr) {
+                    console.error(reloadErr);
+                }
             } finally {
                 btn.disabled = false;
             }

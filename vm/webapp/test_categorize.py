@@ -60,6 +60,18 @@ def test_llm_fallback_non_dict_content():
     assert result == (None, None), result
 
 
+@respx.mock
+def test_llm_fallback_non_string_device_type():
+    # format:"json" only guarantees valid JSON, not a string value -- a
+    # list here must not reach db.set_device_type_suggestion() (which would
+    # raise sqlite3.ProgrammingError, uncaught by main.py's except clauses).
+    respx.post("http://fake-ollama:11435/api/chat").mock(
+        return_value=httpx.Response(200, json={"message": {"content": '{"device_type": ["a", "b"]}'}})
+    )
+    result = asyncio.run(categorize.suggest_device_type("AA:BB:CC:11:22:33", "random-host-1", _FAKE_CFG))
+    assert result == (None, None), result
+
+
 def test_rule_match_skips_llm_entirely():
     # No respx mock is registered for this call (no @respx.mock decorator).
     # If the rule-based short-circuit broke and this fell through to the
@@ -73,6 +85,7 @@ test_llm_fallback_success()
 test_llm_fallback_unreachable()
 test_llm_fallback_null_response()
 test_llm_fallback_non_dict_content()
+test_llm_fallback_non_string_device_type()
 test_rule_match_skips_llm_entirely()
 
 print("test_categorize.py (LLM fallback): OK")

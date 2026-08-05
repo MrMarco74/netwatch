@@ -43,19 +43,18 @@ def suggest_device_type_rule_based(mac: str | None, hostname: str | None) -> str
     return None
 
 
-LLM_SYSTEM_PROMPT = """\
+LLM_SYSTEM_PROMPT = f"""\
 Du hilfst dabei, Geräte in einem privaten Heimnetzwerk anhand von \
 MAC-Hersteller und Hostname zu klassifizieren.
 
 Antworte AUSSCHLIESSLICH mit einem JSON-Objekt exakt dieser Form:
-{"device_type": "Kurzer Gerätetyp auf Deutsch, 1-3 Wörter"}
+{{"device_type": "Kurzer Gerätetyp auf Deutsch, 1-3 Wörter"}}
 
 Beispiele für übliche Typen (keine feste Liste, nutze was am besten passt): \
-Netzwerk-Gerät, Raspberry Pi, Smartphone, Tablet, Computer, Drucker, NAS, \
-Netzwerk-Switch, Access Point, Kamera, Smart-TV / Streaming.
+{", ".join(SUGGESTED_VOCABULARY)}.
 
 Wenn du keine sinnvolle Vermutung treffen kannst, antworte mit \
-{"device_type": null}. Erfinde nichts, das nicht aus Hersteller/Hostname \
+{{"device_type": null}}. Erfinde nichts, das nicht aus Hersteller/Hostname \
 ableitbar ist.
 """
 
@@ -88,7 +87,13 @@ async def _suggest_device_type_llm(
             data = resp.json()
         result = json.loads(data["message"]["content"])
         device_type = result.get("device_type")
-        return device_type if device_type else None
+        if not isinstance(device_type, str) or not device_type.strip():
+            return None
+        # Defensive cap -- format:"json" only constrains valid JSON, not a
+        # sane string length, and this value flows straight into a DB TEXT
+        # column via set_device_type_suggestion(). 100 chars is generous
+        # for a "1-3 words" device type per the system prompt.
+        return device_type.strip()[:100]
     except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError) as exc:
         log.warning("LLM device-type suggestion failed: %s", exc)
         return None

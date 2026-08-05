@@ -294,6 +294,11 @@ async def api_suggest_device_types():
     ollama_config = get_ollama_config()
     devices = db.device_list()
     candidates = [d for d in devices if not d.get("device_type")]
+    # device_list() sorts by first_seen desc for its other callers -- for
+    # this batch we want the most-recently-*active* devices first (spec
+    # wording: "most-recently-seen"), so re-sort just this filtered list
+    # rather than changing device_list()'s overall order.
+    candidates.sort(key=lambda d: d["last_seen"], reverse=True)
 
     batch = candidates[:DEVICE_TYPE_SUGGEST_BATCH_LIMIT]
     remaining = max(0, len(candidates) - len(batch))
@@ -301,7 +306,7 @@ async def api_suggest_device_types():
     suggested = 0
     skipped = 0
     for device in batch:
-        mac = device.get("all_ips") and _mac_for_device(device)
+        mac = _mac_for_device(device)
         device_type, source = await categorize.suggest_device_type(
             mac, device.get("hostname"), ollama_config
         )
