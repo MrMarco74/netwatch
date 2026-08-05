@@ -70,6 +70,10 @@
                         <option value="">Alle Kategorien</option>
                         <option value="none">– Ohne Kategorie –</option>
                     </select>
+                    <button id="suggest-types-btn" class="bg-indigo-700/80 hover:bg-indigo-600 border border-indigo-600/50 text-white text-xs px-2.5 py-1 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
+                        🤖 Alle unkategorisierten vorschlagen
+                    </button>
+                    <span id="suggest-types-status" class="text-xs text-slate-400"></span>
                 </div>
                 <div class="overflow-x-auto w-full">
                     <table class="w-full text-left border-collapse">
@@ -244,7 +248,7 @@
                     </td>
                     <td class="p-3 font-mono text-xs text-cyan-400" title="${c.all_ips ? c.all_ips.join('\\n') : ''}">${c.ip_display || c.ip}</td>
                     <td class="p-3 whitespace-nowrap text-xs text-slate-300 editable-meta hover:bg-slate-700/50 outline-none rounded cursor-text" data-ip="${c.ip}" data-field="os_name" contenteditable="true" spellcheck="false" title="Klicken zum Bearbeiten">${c.os_name ? escapeHtml(c.os_name) : ''}</td>
-                    <td class="p-3 whitespace-nowrap text-xs text-indigo-400 editable-meta hover:bg-slate-700/50 outline-none rounded cursor-text" data-ip="${c.ip}" data-field="device_type" contenteditable="true" spellcheck="false" title="Klicken zum Bearbeiten">${c.device_type ? escapeHtml(c.device_type) : ''}</td>
+                    <td class="p-3 whitespace-nowrap text-xs text-indigo-400 editable-meta hover:bg-slate-700/50 outline-none rounded cursor-text ${c.device_type_source === 'ai' ? 'italic border border-dashed border-indigo-500/50' : ''}" data-ip="${c.ip}" data-field="device_type" contenteditable="true" spellcheck="false" title="${c.device_type_source === 'ai' ? 'KI-Vorschlag — zum Bestätigen/Ändern klicken' : 'Klicken zum Bearbeiten'}">${c.device_type ? (c.device_type_source === 'ai' ? '✨ ' : '') + escapeHtml(c.device_type) : ''}</td>
                     <td class="p-3 whitespace-nowrap text-xs text-amber-500 font-mono">${c.switch_port ? escapeHtml(c.switch_port) : '<span class="text-slate-600">—</span>'}</td>
                     <td class="p-3 whitespace-nowrap text-xs text-slate-500">${fdate}</td>
                     <td class="p-3 whitespace-nowrap text-xs text-slate-300">${ldate}</td>
@@ -308,6 +312,28 @@
             }
         }
 
+        async function suggestDeviceTypes() {
+            const btn = document.getElementById('suggest-types-btn');
+            const status = document.getElementById('suggest-types-status');
+            btn.disabled = true;
+            status.textContent = 'Läuft…';
+            try {
+                const res = await fetch('/api/devices/suggest-types', { method: 'POST' });
+                const data = await res.json();
+                let msg = `${data.suggested} vorgeschlagen, ${data.skipped} übersprungen`;
+                if (data.remaining > 0) {
+                    msg += ` — ${data.remaining} weitere, nochmal klicken`;
+                }
+                status.textContent = msg;
+                await loadClients();
+            } catch (err) {
+                status.textContent = 'Fehler — siehe Konsole';
+                console.error(err);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
         async function assignCategory(ip, categoryId) {
             await fetch(`/api/devices/${ip}/category`, {
                 method: 'POST',
@@ -362,6 +388,7 @@
 
         document.getElementById('client-filter').addEventListener('input', renderClients);
         document.getElementById('category-filter').addEventListener('change', renderClients);
+        document.getElementById('suggest-types-btn').addEventListener('click', suggestDeviceTypes);
 
         document.querySelectorAll('th[data-sort]').forEach(th => {
             th.addEventListener('click', () => {
