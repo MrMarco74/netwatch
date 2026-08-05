@@ -278,6 +278,13 @@ def _mac_for_device(device: dict) -> str | None:
             "SELECT mac FROM ip_mac_mapping WHERE ip = ?", (device["ip"],)
         ).fetchone()
         return row["mac"] if row else None
+    except sqlite3.OperationalError:
+        # ip_mac_mapping is created lazily by dns_sniffer.py -- on a fresh
+        # DB it may not exist yet. Degrade gracefully like db.device_list()
+        # does for the same query: no known MAC just means the OUI-vendor
+        # rule is skipped and classification falls through to hostname-only
+        # rules / LLM fallback.
+        return None
     finally:
         conn.close()
 
