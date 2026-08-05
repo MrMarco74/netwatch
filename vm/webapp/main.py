@@ -307,8 +307,9 @@ async def api_suggest_device_types():
     skipped = 0
     for device in batch:
         mac = _mac_for_device(device)
+        fingerprint = db.get_device_fingerprint(mac)
         device_type, source = await categorize.suggest_device_type(
-            mac, device.get("hostname"), ollama_config
+            mac, device.get("hostname"), ollama_config, fingerprint
         )
         if device_type:
             db.set_device_type_suggestion(device["ip"], device_type, source)
