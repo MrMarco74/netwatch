@@ -14,6 +14,7 @@ from starlette.requests import Request
 
 import db
 import capture
+import categorize
 
 app = FastAPI(title="Network Watcher", docs_url="/api/docs", redoc_url="/api/redoc")
 templates = Jinja2Templates(directory="templates")
@@ -262,6 +263,49 @@ class DeviceMetadataUpdate(BaseModel):
 def api_set_device_metadata(ip: str, data: DeviceMetadataUpdate):
     db.set_device_metadata(ip, data.os_name, data.device_type)
     return {"status": "ok"}
+
+
+DEVICE_TYPE_SUGGEST_BATCH_LIMIT = 50
+
+
+def _mac_for_device(device: dict) -> str | None:
+    """device_list() groups by MAC but doesn't surface it in the returned
+    dict -- look it up the same way db._ip_metadata does, via
+    ip_mac_mapping, for just this one IP."""
+    conn = db.get_conn()
+    try:
+        row = conn.execute(
+            "SELECT mac FROM ip_mac_mapping WHERE ip = ?", (device["ip"],)
+        ).fetchone()
+        return row["mac"] if row else None
+    finally:
+        conn.close()
+
+
+@app.post("/api/devices/suggest-types")
+async def api_suggest_device_types():
+    ollama_config = get_ollama_config()
+    devices = db.device_list()
+    candidates = [d for d in devices if not d.get("device_type")]
+
+    batch = candidates[:DEVICE_TYPE_SUGGEST_BATCH_LIMIT]
+    remaining = max(0, len(candidates) - len(batch))
+
+    suggested = 0
+    skipped = 0
+    for device in batch:
+        mac = device.get("all_ips") and _mac_for_device(device)
+        device_type, source = await categorize.suggest_device_type(
+            mac, device.get("hostname"), ollama_config
+        )
+        if device_type:
+            db.set_device_type_suggestion(device["ip"], device_type, source)
+            suggested += 1
+        else:
+            skipped += 1
+
+    return {"suggested": suggested, "skipped": skipped, "remaining": remaining}
+
 
 @app.get("/api/stats")
 def api_stats():
