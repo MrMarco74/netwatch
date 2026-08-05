@@ -48,9 +48,23 @@ def test_llm_fallback_null_response():
     assert result == (None, None), result
 
 
+@respx.mock
+def test_llm_fallback_non_dict_content():
+    # content is the JSON string "null" -> json.loads gives Python None,
+    # not a dict, so .get("device_type") would raise AttributeError if
+    # not handled -- must still degrade to (None, None), never raise.
+    respx.post("http://fake-ollama:11435/api/chat").mock(
+        return_value=httpx.Response(200, json={"message": {"content": "null"}})
+    )
+    result = asyncio.run(categorize.suggest_device_type("AA:BB:CC:11:22:33", "random-host-1", _FAKE_CFG))
+    assert result == (None, None), result
+
+
 def test_rule_match_skips_llm_entirely():
-    # No respx mock active -- if this reaches out over the network it errors,
-    # proving the rule-based match short-circuits before any HTTP call.
+    # No respx mock is registered for this call (no @respx.mock decorator).
+    # If the rule-based short-circuit broke and this fell through to the
+    # LLM path, the final assert below would fail because the LLM branch
+    # can't produce ("Netzwerk-Gerät", "oui") -- that's what this verifies.
     result = asyncio.run(categorize.suggest_device_type("DC:A6:32:11:22:33", "somehost", _FAKE_CFG))
     assert result == ("Netzwerk-Gerät", "oui"), result
 
@@ -58,6 +72,7 @@ def test_rule_match_skips_llm_entirely():
 test_llm_fallback_success()
 test_llm_fallback_unreachable()
 test_llm_fallback_null_response()
+test_llm_fallback_non_dict_content()
 test_rule_match_skips_llm_entirely()
 
 print("test_categorize.py (LLM fallback): OK")

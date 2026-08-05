@@ -14,7 +14,7 @@ log = logging.getLogger("netwatch.categorize")
 # (vendor_substring_lower, hostname_regex_or_None) -> device_type.
 # First match wins. Extend as real-world hostnames/vendors show gaps --
 # not meant to be exhaustive, the LLM fallback covers the rest.
-RULES: list[tuple[str, "re.Pattern | None", str]] = [
+RULES: list[tuple["str | None", "re.Pattern | None", str]] = [
     ("ubiquiti", None, "Netzwerk-Gerät"),
     ("raspberry pi", None, "Raspberry Pi"),
     ("apple", re.compile(r"iphone", re.I), "Smartphone"),
@@ -89,7 +89,7 @@ async def _suggest_device_type_llm(
         result = json.loads(data["message"]["content"])
         device_type = result.get("device_type")
         return device_type if device_type else None
-    except (httpx.HTTPError, KeyError, ValueError) as exc:
+    except (httpx.HTTPError, KeyError, ValueError, TypeError, AttributeError) as exc:
         log.warning("LLM device-type suggestion failed: %s", exc)
         return None
 
