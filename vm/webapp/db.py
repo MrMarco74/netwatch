@@ -132,7 +132,7 @@ def _ip_metadata(conn: sqlite3.Connection) -> dict[str, dict]:
             row["ip"]: dict(row)
             for row in conn.execute(
                 "SELECT ip, country, asn, org, domain, threat_level, is_known_good, switch_port, os_name, device_type, "
-                "url_category_id, url_category_source FROM ip_metadata"
+                "device_type_source, url_category_id, url_category_source FROM ip_metadata"
             )
         }
         
@@ -957,7 +957,8 @@ def device_list(new_days: int = 2) -> list[dict]:
             "category_color": cat["color"] if cat else None,
             "switch_port": meta.get("switch_port"),
             "os_name": meta.get("os_name"),
-            "device_type": meta.get("device_type")
+            "device_type": meta.get("device_type"),
+            "device_type_source": meta.get("device_type_source")
         })
 
     return sorted(devices, key=lambda d: d["first_seen"], reverse=True)
@@ -1008,12 +1009,34 @@ def set_device_metadata(ip: str, os_name: str | None, device_type: str | None):
     conn = get_conn()
     now = int(time.time())
     conn.execute(
-        """INSERT INTO ip_metadata (ip, os_name, device_type, updated_at) VALUES (?, ?, ?, ?)
-           ON CONFLICT(ip) DO UPDATE SET 
-           os_name = excluded.os_name, 
-           device_type = excluded.device_type, 
+        """INSERT INTO ip_metadata (ip, os_name, device_type, device_type_source, updated_at)
+           VALUES (?, ?, ?, 'manual', ?)
+           ON CONFLICT(ip) DO UPDATE SET
+           os_name = excluded.os_name,
+           device_type = excluded.device_type,
+           device_type_source = 'manual',
            updated_at = excluded.updated_at""",
         (ip, os_name, device_type, now),
+    )
+    conn.commit()
+    conn.close()
+
+
+def set_device_type_suggestion(ip: str, device_type: str, source: str):
+    """Writes an AI-suggested device_type without touching os_name.
+    source is 'oui' or 'llm' (both stored as device_type_source='ai' --
+    the UI only distinguishes ai vs manual, not which pipeline stage
+    produced it)."""
+    conn = get_conn()
+    now = int(time.time())
+    conn.execute(
+        """INSERT INTO ip_metadata (ip, device_type, device_type_source, updated_at)
+           VALUES (?, ?, 'ai', ?)
+           ON CONFLICT(ip) DO UPDATE SET
+           device_type = excluded.device_type,
+           device_type_source = 'ai',
+           updated_at = excluded.updated_at""",
+        (ip, device_type, now),
     )
     conn.commit()
     conn.close()
