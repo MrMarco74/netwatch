@@ -178,6 +178,60 @@ def _handle_dhcp(packet):
         except Exception:
             pass
 
+_MDNS_SERVICE_RE = re.compile(r"(_[a-zA-Z0-9-]+\._(?:tcp|udp))", re.I)
+
+
+def _handle_mdns(packet):
+    if not packet.haslayer(Ether) or not packet.haslayer(DNS):
+        return
+    mac = packet[Ether].src.upper()
+    dns = packet[DNS]
+    found = set()
+    for i in range(dns.ancount):
+        rr = dns.an[i]
+        if not isinstance(rr, DNSRR) or rr.type != 12:  # PTR
+            continue
+        try:
+            for field in (rr.rrname, rr.rdata):
+                if isinstance(field, bytes):
+                    text = field.decode("utf-8", errors="replace")
+                    found.update(m.group(1).lower() for m in _MDNS_SERVICE_RE.finditer(text))
+        except Exception:
+            pass
+    if found:
+        entry = fingerprint_cache.setdefault(mac, {
+            "dhcp_vendor_class": None, "dhcp_hostname": None, "dhcp_param_list": None,
+            "mdns_services": set(), "ssdp_device_types": set(),
+        })
+        entry["mdns_services"].update(found)
+
+
+_SSDP_DEVICE_TYPE_RE = re.compile(r"urn:schemas-upnp-org:device:([a-zA-Z0-9]+):\d+")
+
+
+def _handle_ssdp(packet):
+    if not packet.haslayer(Ether) or not packet.haslayer(Raw):
+        return
+    mac = packet[Ether].src.upper()
+    try:
+        payload = bytes(packet[Raw].load).decode("utf-8", errors="replace")
+    except Exception:
+        return
+    found = set()
+    for line in payload.split("\r\n"):
+        upper = line.upper()
+        if upper.startswith("NT:") or upper.startswith("USN:"):
+            m = _SSDP_DEVICE_TYPE_RE.search(line)
+            if m:
+                found.add(m.group(1))
+    if found:
+        entry = fingerprint_cache.setdefault(mac, {
+            "dhcp_vendor_class": None, "dhcp_hostname": None, "dhcp_param_list": None,
+            "mdns_services": set(), "ssdp_device_types": set(),
+        })
+        entry["ssdp_device_types"].update(found)
+
+
 def dns_callback(packet):
     global cache, mac_cache, last_flush, fingerprint_cache
 
@@ -192,9 +246,17 @@ def dns_callback(packet):
             mac_cache[ip] = packet[Ether].src
     elif packet.haslayer(DHCP):
         _handle_dhcp(packet)
+    elif packet.haslayer(UDP) and packet[UDP].dport == 5353 and packet.haslayer(DNS):
+        _handle_mdns(packet)
+    elif packet.haslayer(UDP) and packet[UDP].dport == 1900:
+        _handle_ssdp(packet)
 
-    # We only care about DNS responses (qr == 1) for the rest
-    if not packet.haslayer(DNS) or packet[DNS].qr == 0:
+    # We only care about unicast DNS responses (qr == 1, port 53) for the
+    # rest -- explicitly exclude port 5353 (mDNS, handled above) since
+    # mDNS responses also have qr==1 and would otherwise be misparsed as
+    # regular DNS answers here.
+    is_mdns = packet.haslayer(UDP) and packet[UDP].dport == 5353
+    if not packet.haslayer(DNS) or packet[DNS].qr == 0 or is_mdns:
         if (len(cache) >= UPDATE_BATCH_SIZE or len(mac_cache) >= UPDATE_BATCH_SIZE
                 or len(fingerprint_cache) >= UPDATE_BATCH_SIZE or (time.time() - last_flush) > UPDATE_INTERVAL):
             flush_cache()
@@ -245,8 +307,10 @@ def main():
     if not DB_PATH.exists():
         print(f"Warning: Database {DB_PATH} not found. Waiting for importer...")
         
-    # BPF filter for DNS traffic + ARP + ICMPv6 (NDP) + DHCP (this task)
-    sniff(iface=INTERFACE, filter="udp src port 53 or arp or icmp6 or udp port 67 or udp port 68", prn=dns_callback, store=0)
+    # BPF filter for DNS traffic + ARP + ICMPv6 (NDP) + DHCP + mDNS + SSDP
+    sniff(iface=INTERFACE,
+          filter="udp src port 53 or arp or icmp6 or udp port 67 or udp port 68 or udp port 5353 or udp port 1900",
+          prn=dns_callback, store=0)
 
 if __name__ == "__main__":
     main()
