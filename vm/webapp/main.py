@@ -15,6 +15,7 @@ from starlette.requests import Request
 import db
 import capture
 import categorize
+import nmap_scan
 
 app = FastAPI(title="Network Watcher", docs_url="/api/docs", redoc_url="/api/redoc")
 templates = Jinja2Templates(directory="templates")
@@ -523,14 +524,14 @@ def api_tools_ping(ip: str):
     except Exception as e:
         return {"output": str(e), "status": False}
 
-@app.get("/api/tools/nmap")
-def api_tools_nmap(ip: str):
-    cmd = ["nmap", "-F", "-sV", "-T4", ip]
-    try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-        return {"output": res.stdout, "status": res.returncode == 0}
-    except Exception as e:
-        return {"output": str(e), "status": False}
+@app.post("/api/tools/nmap/start")
+def api_tools_nmap_start(ip: str):
+    job_id = nmap_scan.start_scan(ip)
+    return {"job_id": job_id}
+
+@app.get("/api/tools/nmap/status/{job_id}")
+def api_tools_nmap_status(job_id: str):
+    return nmap_scan.get_status(job_id)
 
 @app.post("/api/tools/wol")
 def api_tools_wol(mac: str):

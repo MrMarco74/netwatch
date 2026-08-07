@@ -250,9 +250,20 @@ document.getElementById('btn-nmap').addEventListener('click', async () => {
   out.textContent = `Starte Nmap Scan auf ${ip}...\nBitte warten, das kann dauern.\n`;
   btn.disabled = true; spin.classList.remove('hidden');
   try {
-    const res = await fetch(`/api/tools/nmap?ip=${ip}`);
-    const data = await res.json();
-    out.textContent = data.output;
+    const startRes = await fetch(`/api/tools/nmap/start?ip=${ip}`, { method: 'POST' });
+    const { job_id } = await startRes.json();
+
+    while (true) {
+      await new Promise(r => setTimeout(r, 2000));
+      const res = await fetch(`/api/tools/nmap/status/${job_id}`);
+      const data = await res.json();
+      if (data.status === 'scanning') {
+        out.textContent = `Starte Nmap Scan auf ${ip}...\nBitte warten, das kann dauern. (${data.elapsed}s)\n`;
+        continue;
+      }
+      out.textContent = data.output;
+      break;
+    }
   } catch(e) { out.textContent = "Fehler: " + e; }
   btn.disabled = false; spin.classList.add('hidden');
 });
