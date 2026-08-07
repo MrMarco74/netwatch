@@ -527,7 +527,7 @@ def api_tools_ping(ip: str):
 def api_tools_nmap(ip: str):
     cmd = ["nmap", "-F", "-sV", "-T4", ip]
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
         return {"output": res.stdout, "status": res.returncode == 0}
     except Exception as e:
         return {"output": str(e), "status": False}
