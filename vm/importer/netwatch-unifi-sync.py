@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import os
 import sys
 import requests
 from requests.packages.urllib3.exceptions import InsecureRequestWarning
@@ -8,13 +9,13 @@ from requests.packages.urllib3.exceptions import InsecureRequestWarning
 requests.packages.urllib3.disable_warnings(InsecureRequestWarning)
 
 # --- Configuration ---
-UNIFI_HOST = "192.168.10.49"
-UNIFI_PORT = 11443
-UNIFI_API_KEY = "***REMOVED-SEE-GIT-HISTORY-ROTATED***"
-UNIFI_SITE = "default"
+UNIFI_HOST = os.environ.get("NETWATCH_UNIFI_HOST", "192.168.10.49")
+UNIFI_PORT = int(os.environ.get("NETWATCH_UNIFI_PORT", "11443"))
+UNIFI_API_KEY = os.environ.get("NETWATCH_UNIFI_API_KEY", "")
+UNIFI_SITE = os.environ.get("NETWATCH_UNIFI_SITE", "default")
 UNIFI_VERIFY = False
 
-NETWATCH_API = "http://192.168.10.50:8080/api/devices"
+NETWATCH_API = os.environ.get("NETWATCH_API_URL", "http://192.168.10.50:8080/api/devices")
 
 def infer_device_type(oui, hostname):
     oui = (oui or "").lower()
