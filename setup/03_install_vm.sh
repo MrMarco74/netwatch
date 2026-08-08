@@ -3,7 +3,9 @@
 # directory to be present on the VM (e.g. rsynced to /root/network_watcher).
 #
 # Installs the capture stack (softflowd, nfcapd), the Python flow importer,
-# and the FastAPI web dashboard, all as native systemd services.
+# the FastAPI web dashboard, and the full feature set (DNS-sniffer/device-
+# fingerprinting, background analytics, threat-intel/tranco/UT1 feeds, the
+# Suricata EVE-alert parser) as native systemd services.
 #
 # Idempotent: safe to re-run after code updates (use deploy.sh for routine
 # app-code updates instead — this script is for initial provisioning).
@@ -77,5 +79,39 @@ chown root:netwatch /etc/netwatch/fritz.env
 chmod 640 /etc/netwatch/fritz.env
 systemctl daemon-reload
 systemctl enable --now netwatch-fritzpoller.timer
+
+echo "→ Installing passive DNS sniffer (device fingerprinting) ..."
+cp "${REPO_DIR}/vm/systemd/netwatch-dns.service" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now netwatch-dns.service
+
+echo "→ Installing background analytics (SNMP-Mapping, CyberPulse-Sync, IP-Kategorisierung) ..."
+cp "${REPO_DIR}/vm/systemd/netwatch-analytics.service" /etc/systemd/system/
+cp "${REPO_DIR}/vm/systemd/netwatch-analytics.timer" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now netwatch-analytics.timer
+
+echo "→ Installing threat-intel, tranco & UT1 feed updaters ..."
+cp "${REPO_DIR}/vm/systemd/netwatch-threat.service" /etc/systemd/system/
+cp "${REPO_DIR}/vm/systemd/netwatch-threat.timer" /etc/systemd/system/
+cp "${REPO_DIR}/vm/systemd/netwatch-tranco.service" /etc/systemd/system/
+cp "${REPO_DIR}/vm/systemd/netwatch-tranco.timer" /etc/systemd/system/
+cp "${REPO_DIR}/vm/systemd/netwatch-ut1.service" /etc/systemd/system/
+cp "${REPO_DIR}/vm/systemd/netwatch-ut1.timer" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now netwatch-threat.timer netwatch-tranco.timer netwatch-ut1.timer
+
+echo "→ Installing Suricata EVE-Alert parser ..."
+# Only wires up *our* consumer of eve.json. Suricata itself (package, rules,
+# interface binding, eve.json output config) is a separate concern and not
+# installed here -- see INSTALL.md 3.1. Safe to enable regardless: the
+# parser just waits/retries (Restart=always) until eve.json shows up.
+cp "${REPO_DIR}/vm/systemd/netwatch-suricata.service" /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now netwatch-suricata.service
+if ! systemctl list-unit-files suricata.service &>/dev/null; then
+    echo "  ⚠ Suricata selbst ist nicht installiert -- der Parser läuft, hat aber"
+    echo "    nichts zu tun bis 'apt install suricata' + eve.json-Output konfiguriert sind."
+fi
 
 echo "✓ netwatch installed. Web GUI on port 8080."
