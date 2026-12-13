@@ -22,7 +22,7 @@ templates = Jinja2Templates(directory="templates")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 OLLAMA_URL_DEFAULT = os.environ.get("NETWATCH_OLLAMA_URL", "http://worker.lan.example:11435")
-OLLAMA_MODEL_DEFAULT = os.environ.get("NETWATCH_OLLAMA_MODEL", "qwen2.5:14b")
+OLLAMA_MODEL_DEFAULT = os.environ.get("NETWATCH_OLLAMA_MODEL", "gemma4:12b-it-qat")
 OLLAMA_TOKEN_DEFAULT = os.environ.get("NETWATCH_OLLAMA_TOKEN", "")
 
 
